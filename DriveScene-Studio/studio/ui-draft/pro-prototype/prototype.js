@@ -3,17 +3,17 @@ import {DRIVING_EVENT_SECONDS} from '../interaction-duration.js';
 import {setAssistDemo} from '../assist-demo.js';
 import {isParkingEvent} from '../parking-event-types.js';
 import {glideIndicator, morphSegment, reducedMotion, toggleMotionFrames} from '../motion-runtime.js';
-import {createScenePreview} from './scene-preview.js?v=20261119-theme';
+import {createScenePreview} from './scene-preview.js?v=20261120-context-recovery';
 import {cutInPhases,isAdjacentCutInScene} from '../cut-in-timing.js?v=yielding-cut-in';
 import {LANE_CHANGE_TIMING} from '../lane-change-timing.js';
 import {JUNCTION_LEFT_TURN, JUNCTION_LEFT_TIMING} from '../junction-left-turn.js';
-import {billingRequest,hasBilling} from './billing-client.js';
+import {SCENE_THEME_DURATION} from '../theme-blend.js';
+import assistWheelOff from '../assist-wheel-off.svg';
+import assistWheelOn from '../assist-wheel-on.svg';
 
 (() => {
 const $ = (id) => document.getElementById(id);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
-const LOCK = '<svg class="lock" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-const CHECK = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.2 2.8 2.8 6.2-6.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const LAYER_CHECK = '<svg class="layer-check" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 6 2.2 2.2 4.8-4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON = {
   play: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6v8.8a.6.6 0 0 0 .92.5l6.86-4.4a.6.6 0 0 0 0-1L5.92 3.1A.6.6 0 0 0 5 3.6Z" fill="currentColor"/></svg>',
@@ -82,14 +82,15 @@ const mergePhases = ({strategy, decisionAt, releaseAt, mergeAt, settledAt, endAt
   ].filter(([, duration]) => duration > 0);
 };
 const junctionPhases = ({turnAt, clearAt, duration} = JUNCTION_LEFT_TIMING) => [
-  ['Approach', yieldAt, 'The vehicle signals left and slows for the junction.'],
+  ['Approach', yieldAt, 'The vehicle slows for the junction.'],
   ['Stop', stopAt - yieldAt, 'The vehicle stops at the line and checks traffic.'],
-  ['Wait for a gap', Math.min(turnAt, duration) - stopAt, 'The vehicle waits for room to complete the turn.'],
+  ['Signal left', JUNCTION_LEFT_TIMING.turnAt - stopAt, 'The vehicle signals before turning.'],
+  ['Wait for a gap', Math.min(turnAt, duration) - JUNCTION_LEFT_TIMING.turnAt, 'The vehicle waits for room to complete the turn.'],
   ...(Number.isFinite(turnAt) ? [
     ['Turn left', clearAt - turnAt, 'The turning path is clear. The vehicle turns left.'],
-    ['Resume', duration - clearAt, 'The vehicle clears the junction and returns to cruising speed.'],
+    ['Resume', duration - clearAt, 'The vehicle continues straight and returns to cruising speed.'],
   ] : []),
-];
+].filter(([, duration]) => duration > 0);
 const eventPhases = () => {
   if (S.event === 'roadworks' && S.roadRun?.workZoneTiming) {
     const {brakeAt, mergeAt, passAt, clearAt, waitAt, endAt} = S.roadRun.workZoneTiming;
@@ -124,22 +125,13 @@ const PASS_SIDES = [['left', 'Left'], ['right', 'Right']];
 const RAMP_TYPES = [['06', 'Exit'], ['07', 'Entrance']];
 
 const S = {
-  plan: 'guest', email: '', event: 'none', playing: false, t: 0,
+  event: 'none', playing: false, t: 0,
   camera: 'low', parkedCamera: false, parkedFormat: 'png', eventCamera: 'auto', lanes: '6', rampLayout: '06', passOn: 'left',
-  format: 'png', size: '3840', billing: 'yearly', intent: null,
+  format: 'png', size: '3840',
   scene: 'road', assist: false, weather: 'default', layers: {traffic: false, buildings: true, trees: true}
 };
-let billingAccount = null;
-function applyAccount(account) {
-  billingAccount = account;
-  Object.assign(S,{email:account.email??'',plan:account.pro?'pro':account.email?'free':'guest'});
-  if (!account.pro) Object.assign(S,{event:'none',playing:false,t:0,liveRoad:false,roadRun:null,
-    format:S.format==='video'?'png':S.format});
-  renderAll();
-}
 const isParkingScene = scene => scene === 'parking' || scene === 'outdoor';
-const pro = () => S.plan === 'pro';
-const active = () => pro() && S.event !== 'none';
+const active = () => S.event !== 'none';
 const isAdjacentCutIn = () => S.event === 'cutin' && isAdjacentCutInScene(S.scene);
 const eventAvailable = event => S.scene !== 'road' || event === 'roadworks' || Number(S.lanes) >= 4;
 const newCutInSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -149,11 +141,19 @@ function eventParams() {
 }
 const phaseAt = (t, steps) => { let acc = 0; for (let i = 0; i < steps.length; i++) { acc += steps[i][1]; if (t < acc) return i; } return steps.length - 1; };
 
+let dismissPreviewError, vehiclePrefetchTimer;
 const preview = createScenePreview({
   clip: document.querySelector('.artboard-clip'),
   engineRevision: document.querySelector('meta[name="scene-engine-revision"]')?.content,
-  onReady(bridge, event, {eventApplied}) {
+  proEngineRevision: document.querySelector('meta[name="pro-engine-revision"]')?.content,
+  onReady(bridge, event, {eventApplied, junctionRestored}) {
+    dismissPreviewError?.();
+    dismissPreviewError = null;
+    clearTimeout(vehiclePrefetchTimer);
+    // Keep alternate model downloads off the initial scene's critical path.
+    vehiclePrefetchTimer = setTimeout(() => preview.prefetchVehicles(), 1500);
     refreshParkedAvailability(bridge.get({audit: false}));
+    renderParkingStatus(bridge.get({audit: false}));
     if (eventApplied) {
       const state = bridge.get({audit: false});
       if (S.liveRoad) {
@@ -170,7 +170,8 @@ const preview = createScenePreview({
     if (event) {
       bridge.setDrivingEvent(event, eventParams());
       bridge.setRoadworksCamera(S.eventCamera);
-      bridge.seekRoadworks(S.t);
+      if (junctionRestored) S.t = bridge.get({audit: false}).event.time;
+      else bridge.seekRoadworks(S.t);
       if (S.playing) bridge.setPlaying(true);
     } else {
       bridge.finishScene();
@@ -186,11 +187,36 @@ const preview = createScenePreview({
     }
     updateTimeline();
   },
-  onError(error) {
+  onRecover() { syncScene(); },
+  onError(error, restored) {
+    if (error.sceneUnrecoverable) {
+      S.playing = false;
+      updateTimeline();
+      toast(error.message, {label: 'Reload', run: () => location.reload(), persistent: true});
+      return;
+    }
+    if (restored) {
+      const {state, event, lanes, rampLayout} = restored;
+      const remembered = sceneMemory[state.scene];
+      selectScene(state.scene);
+      const roadRun = state.roadworks?.event === event ? state.roadworks : null;
+      Object.assign(S, {
+        event: event ?? 'none', lanes, rampLayout, roadRun, liveRoad: false,
+        playing: state.requestedPlaying, assist: state.features.path,
+        t: roadRun ? Math.max(0, roadRun.time - roadRun.eventStart) : state.event?.time ?? state.loopTime
+      });
+      if (remembered) Object.assign(S, {camera: remembered.camera, eventCamera: remembered.eventCamera, cutInSeed: remembered.cutInSeed});
+      replaceSceneUrl(state.scene);
+      setParkedUrl();
+      refreshParkedAvailability(state);
+      renderAll({animatePlayback: false});
+      dismissPreviewError = toast(error.message);
+      return;
+    }
     if (restoreParkedEntry) void hideParked();
     S.playing = false;
     updateTimeline();
-    toast(error.message);
+    dismissPreviewError = toast(error.message);
   }
 });
 const isTimeline = () => active() && !parkedView();
@@ -199,13 +225,15 @@ const themeName = () => document.documentElement.dataset.theme;
 const currentVehicle = () => vehicleOptions.find(option => option.getAttribute('aria-checked') === 'true')?.dataset.vehicle ?? 'model-3';
 const parkedClip = document.querySelector('.artboard-clip');
 let parkedRenderer, parkedRig, parkedCanvas, parkedFrame, parkedSource, parkedMotion, parkedLive, parkedReturn;
+let parkedRigTheme, parkedThemeBlend;
 let parkedRequest = 0, parkedPosition = 0, canViewParked = false, restoreParkedEntry = false, parkedReplayPending = false;
 let parkedCameraPending = false, exitInProgress = false, autoParkedShown = false;
 let resumeAfterScrub = null;
 const parkingInteractionsLocked = () => isParkingScene(S.scene) && (transportPending || parkedCameraPending || exitInProgress);
 const parkedRatio = 1767 / 1090;
-const parkedRenderRevision = '20261119-parked-soft-dark-grain';
+const parkedRenderRevision = '20261121-parked-vehicles';
 const parkedMotionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+const warmedParkedVehicles = new WeakSet();
 const clamp = value => Math.min(1, Math.max(0, value));
 const smooth = value => value * value * (3 - 2 * value);
 const smoother = value => value ** 3 * (value * (6 * value - 15) + 10);
@@ -226,30 +254,59 @@ function compositeParked(live, parked, opacity) {
   }
   parkedCanvas.hidden = false;
 }
-function paintParkedView() {
+function stopParkedThemeBlend(preserveFrame = false) {
+  if (!parkedThemeBlend) return;
+  const {layer, animation} = parkedThemeBlend;
+  if (preserveFrame) compositeParked(parkedCanvas, layer, Number(getComputedStyle(layer).opacity));
+  parkedThemeBlend = null;
+  animation.cancel();
+  layer.remove();
+}
+function startParkedThemeBlend(layer, frame) {
+  stopParkedThemeBlend(true);
+  parkedClip.append(layer);
+  const animation = layer.animate([{opacity: 0}, {opacity: 1}], {
+    duration: SCENE_THEME_DURATION,
+    // Match the smoothstep interpolation used by the live scene.
+    easing: 'cubic-bezier(.333333,0,.666667,1)',
+    fill: 'both'
+  });
+  parkedThemeBlend = {layer, animation};
+  void animation.finished.then(() => {
+    if (parkedThemeBlend?.layer !== layer) return;
+    compositeParked(null, layer, 1);
+    stopParkedThemeBlend();
+    if (parkedView() && parkedFrame === frame) rememberParkedFrame(frame.model);
+  }, () => {});
+}
+function paintParkedView(theme = themeName(), prepare = false, motionFrame = false) {
   if (!parkedFrame || (parkedCanvas.hidden && !parkedView()) || !parkedPosition) return;
   const reduced = parkedMotionPreference.matches;
   const progress = reduced ? 1 : smoother(parkedPosition);
   const opacity = smooth(parkedPosition);
   const {clientWidth, clientHeight} = parkedClip;
   if (!clientWidth || !clientHeight) return;
-  const animated = parkedPosition !== 1;
-  const scale = animated ? Math.min(1.25, devicePixelRatio) :
+  if (!prepare) stopParkedThemeBlend();
+  const animated = motionFrame || parkedPosition !== 1;
+  const scale = animated ? Math.min(1, devicePixelRatio, Math.sqrt(420_000 / (clientWidth * clientHeight))) :
     Math.min(2.5, Math.max(2.25, devicePixelRatio), Math.sqrt(5_000_000 / (clientWidth * clientHeight)));
   const returning = parkedReturn && {source: parkedReturn.source,
     weight: parkedReturn.from === 1 ? 1 : smooth(1 - parkedPosition / parkedReturn.from)};
   // Sample both layers at the same instant, including the first render after arrival.
   const frameTime = performance.timeOrigin + performance.now();
   const pose = parkedRig.render({
-    ...parkedFrame, theme: themeName(), width: Math.round(clientWidth * scale), height: Math.round(clientHeight * scale),
+    ...parkedFrame, theme, width: Math.round(clientWidth * scale), height: Math.round(clientHeight * scale),
     source: parkedSource, returning, progress, animated
   });
+  parkedRigTheme = theme;
+  if (prepare) return parkedFrame;
   let live;
   if (opacity < 1) {
     parkedLive ??= preview.bridge();
     live = reduced ? parkedLive?.canvas : parkedLive?.paintParkedBlend?.(pose, undefined, 1 - opacity, frameTime);
   }
   compositeParked(live, parkedRig.canvas, opacity);
+  parkedCanvas.dataset.vehicle = parkedFrame.model;
   if (!animated && parkedView()) {
     clearParkedEntry();
     rememberParkedFrame(parkedFrame.model);
@@ -265,7 +322,7 @@ function finishParkedBlend(destination) {
   parkedLive = null;
   return canvas;
 }
-new ResizeObserver(paintParkedView).observe(parkedClip);
+new ResizeObserver(() => paintParkedView()).observe(parkedClip);
 function stopParkedMotion() {
   if (!parkedMotion) return;
   cancelAnimationFrame(parkedMotion.frame);
@@ -277,9 +334,9 @@ function animateParked(to) {
   if (parkedPosition === to) return Promise.resolve();
   const from = parkedPosition;
   const reduced = parkedMotionPreference.matches;
-  const indoorArrival = to === 1 && S.scene === 'parking';
-  const duration = (reduced ? 160 : indoorArrival ? 2000 : 1820) * Math.abs(to - from);
-  const maxFrameMs = reduced ? 160 : indoorArrival ? Infinity : 120;
+  const arriving = to === 1;
+  const duration = (reduced ? 160 : arriving ? 2000 : 1820) * Math.abs(to - from);
+  const maxFrameMs = reduced ? 160 : arriving ? Infinity : 120;
   return new Promise(finish => {
     const motion = parkedMotion = {finish};
     let previous, elapsed = 0;
@@ -288,7 +345,7 @@ function animateParked(to) {
       previous = now;
       const t = clamp(elapsed / duration);
       parkedPosition = from + (to - from) * t;
-      paintParkedView();
+      paintParkedView(themeName(), false, true);
       if (t < 1) motion.frame = requestAnimationFrame(step);
       else {
         parkedMotion = null;
@@ -311,11 +368,55 @@ function refreshParkedAvailability(state) {
   renderCamera();
   renderPlayback(false);
 }
+let parkingStatusRenderKey = null;
+function renderParkingStatus(state) {
+  const node = $('parking-status'); if (!node) return;
+  const p = state?.parking;
+  const moved = !!p && (Number.isFinite(p.distance) ? p.distance >= 0.55 : (p.elapsed ?? 0) > 1.0);
+  const started = !!p && (p.complete || moved || p.phase === 'exit-select');
+  const hidden = !isParkingScene(S.scene) || parkedView() || !p?.target || !state?.features?.path || !started;
+  if (hidden) {
+    if (parkingStatusRenderKey !== 'hidden') {
+      node.hidden = true;
+      delete node.dataset.complete;
+      delete node.dataset.executing;
+    }
+    parkingStatusRenderKey = 'hidden';
+    return;
+  }
+  const gear = p.gear || 'P';
+  const waiting = ['yield', 'space-taken', 'find-space'].includes(p.phase);
+  const moving = !!p.active && !p.paused && !p.complete && !waiting && p.phase !== 'shift' && p.phase !== 'exit-select';
+  const distance = moving && Number.isFinite(p.remaining) ? Math.max(0, p.remaining).toFixed(1) : null;
+  const instruction = p.complete ? 'Parked'
+    : p.phase === 'exit-select' ? 'Choose exit direction'
+    : waiting ? 'Waiting'
+    : p.paused ? 'Paused'
+    : p.phase === 'shift' ? 'Shifting to ' + gear
+    : (p.active ? 'Continue' : 'Ready') + (distance === null ? '' : '\u2009' + distance + ' m');
+  const executing = !p.complete && !waiting && !p.paused && !!p.active && ['D', 'R'].includes(gear);
+  const reminder = p.complete ? 'Parking complete.'
+    : p.phase === 'exit-select' ? 'Check surroundings before moving.'
+    : waiting ? 'Waiting for the aisle to clear.'
+    : p.paused ? 'Check surroundings before resuming.'
+    : 'Parking in progress. Watch your surroundings.';
+  const key = gear + '|' + instruction + '|' + reminder + '|' + !!executing;
+  if (key === parkingStatusRenderKey) return;
+  parkingStatusRenderKey = key;
+  node.hidden = false;
+  node.dataset.complete = String(!!p.complete);
+  node.dataset.executing = String(!!executing);
+  node.querySelector('.parking-gear text').textContent = gear;
+  node.querySelector('.parking-instruction').textContent = instruction;
+  node.querySelector('.parking-reminder').textContent = reminder;
+  node.setAttribute('aria-label', p.complete ? 'Parking complete' : gear + ' ' + instruction);
+}
 function renderParkedControls() {
   setParkedUrl();
   renderCamera();
   renderExport();
   renderPlayback(true);
+  renderParkingStatus(preview.bridge()?.get({audit: false}));
 }
 function showParked(source, animate = true) {
   if (!source || parkedView()) return;
@@ -343,6 +444,7 @@ async function hideParked(animate = false, destination) {
   if (transitioning) await animateParked(0);
   if (id !== parkedRequest) return false;
   stopParkedMotion();
+  stopParkedThemeBlend();
   const live = finishParkedBlend(animate ? destination : undefined);
   if (transitioning && live) {
     // Present the exact destination frame before returning presentation to the live iframe.
@@ -356,7 +458,7 @@ async function hideParked(animate = false, destination) {
   return true;
 }
 function prepareParkedVehicle(model = currentVehicle()) {
-  parkedRenderer ??= import(`../parked-view.bundle.js?v=${parkedRenderRevision}`).then(({createParkedView}) => {
+  parkedRenderer ??= import(new URL('../parked-view.bundle.js?v=' + parkedRenderRevision, import.meta.url)).then(({createParkedView}) => {
     parkedRig = createParkedView();
     const canvas = parkedCanvas = document.createElement('canvas');
     canvas.className = 'parked-view';
@@ -366,20 +468,39 @@ function prepareParkedVehicle(model = currentVehicle()) {
     parkedClip.append(canvas);
     return parkedRig;
   }).catch(error => { parkedRenderer = null; throw error; });
-  return parkedRenderer.then(rig => rig.prepareVehicle(model));
+  return parkedRenderer.then(async rig => {
+    const vehicle = await rig.prepareVehicle(model);
+    if (!warmedParkedVehicles.has(vehicle) && !parkedView()) {
+      warmedParkedVehicles.add(vehicle);
+      const warm = () => {
+        if (!parkedView() && !parkedPosition && isParkingScene(S.scene) && model === currentVehicle()) {
+          // Compile the mirror and blur while approaching the bay, before they enter the handoff.
+          rig.render({vehicle, theme: themeName(), width: 240, height: 135, progress: 1, animated: true});
+        } else warmedParkedVehicles.delete(vehicle);
+      };
+      if (window.requestIdleCallback) requestIdleCallback(warm, {timeout: 800});
+      else setTimeout(warm, 0);
+    }
+    return vehicle;
+  });
 }
-async function syncParkedView(animate = false) {
+async function syncParkedView(animate = false, preparedVehicle) {
   if (!parkedView()) return;
   const id = ++parkedRequest, camera = document.querySelector('#scene-properties [data-value=parked]');
   const model = currentVehicle();
   camera?.setAttribute('aria-busy', 'true');
   try {
-    const vehicle = parkedFrame?.model === model ? parkedFrame.vehicle : await prepareParkedVehicle(model);
+    const vehicle = preparedVehicle ?? (parkedFrame?.model === model ? parkedFrame.vehicle : await prepareParkedVehicle(model));
     if (id !== parkedRequest || !parkedView()) return;
     parkedFrame = {model, vehicle};
     if (!animate) parkedPosition = 1;
     paintParkedView();
-    if (animate) await animateParked(1);
+    if (animate) {
+      await animateParked(1);
+      // Present the last motion frame before allocating the still's full-size buffers.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (id === parkedRequest && parkedView()) paintParkedView();
+    }
   } catch (error) {
     if (id !== parkedRequest) return;
     void hideParked();
@@ -418,33 +539,51 @@ function rememberParkedFrame(model) {
   const context = thumbnail.getContext('2d');
   context.imageSmoothingQuality = 'high';
   context.drawImage(parkedCanvas, 0, 0, thumbnail.width, thumbnail.height);
-  try {
-    const poster = thumbnail.toDataURL('image/jpeg', .94);
-    history.replaceState({...history.state, parkedPreview: {model, theme, poster, revision: parkedRenderRevision}}, '');
-  } catch {
-    // A storage or browser limit must not prevent the live frame from displaying.
-  }
+  const request = parkedRequest;
+  thumbnail.toBlob(blob => {
+    if (!blob) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (request !== parkedRequest || !parkedView() || themeName() !== theme) return;
+      try {
+        history.replaceState({...history.state, parkedPreview: {model, theme, poster: reader.result, revision: parkedRenderRevision}}, '');
+      } catch { /* A browser history limit must not prevent the live frame from displaying. */ }
+    };
+    reader.readAsDataURL(blob);
+  }, 'image/jpeg', .94);
 }
 function syncScene() {
   void preview.show(S.scene, active() ? S.event : null, {
     ...S, model: currentVehicle(), params: eventParams(), theme: themeName()
   });
 }
-function updateSceneParam(key, value) {
-  return preview.apply((bridge) => bridge.param(key, value), {sameScene: key === 'traffic'});
+function updateSceneParam(key, value, onFailure) {
+  return preview.apply(async (bridge) => {
+    try { await bridge.param(key, value); }
+    catch (error) { onFailure?.(); throw error; }
+  }, {sameScene: key === 'traffic'});
 }
 
 /* ---------- Toast and tooltip (reuse the live elements) ---------- */
-let toastTimer;
+let toastTimer, dismissToast, persistentToast = false;
 function toast(msg, action) {
+  if (persistentToast && !action?.persistent) return;
+  persistentToast = !!action?.persistent;
   const box = $('feedback'), slot = $('feedback-action'); $('feedback-message').textContent = msg; slot.replaceChildren();
+  const dismiss = () => {
+    if (dismissToast !== dismiss) return;
+    clearTimeout(toastTimer);
+    box.hidden = true;
+  };
+  dismissToast = dismiss;
   if (action) {
     const b = h('<button type="button"></button>'); b.textContent = action.label;
-    b.addEventListener('click', () => { clearTimeout(toastTimer); box.hidden = true; action.run(); });
+    b.addEventListener('click', () => { dismiss(); action.run(); });
     slot.append(b);
   }
   box.hidden = false; box.setAttribute('role', 'status'); clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, action ? 6000 : 4000);
+  if (!persistentToast) toastTimer = setTimeout(dismiss, action ? 6000 : 4000);
+  return dismiss;
 }
 let tipTimer, tipAnchor;
 document.addEventListener('pointerover', (e) => {
@@ -527,7 +666,7 @@ document.addEventListener('click', async (e) => {
   else if (key === 'ramp-type') changeRampType(v);
 });
 document.addEventListener('keydown', (e) => {
-  const btn = e.target.closest && e.target.closest('.segment button[role=radio]'); if (!btn || btn.disabled) return;
+  const btn = e.target.closest && e.target.closest('.segment button[role=radio], .shared-weather-options button[role=radio], .pb-seg button[role=radio]'); if (!btn || btn.disabled) return;
   const btns = [...btn.parentElement.querySelectorAll('button[role=radio]:not(:disabled):not([aria-disabled=true])')], i = btns.indexOf(btn);
   const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: btns.length - 1 }[e.key];
   if (next === undefined) return; e.preventDefault();
@@ -576,20 +715,14 @@ function showMenu(trigger, el, { up = false, own = true, alignRight = false, wid
 }
 document.addEventListener('pointerdown', (e) => { if (openMenu && !openMenu.el.contains(e.target) && !openMenu.trigger.contains(e.target)) closeMenu(); });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (openMenu) return closeMenu(true); if (dialog) return closeDialog(); }
-  if (e.key === 'Tab' && dialog && !openMenu) {
-    const items = [...dialog.querySelectorAll('button, input, a[href], [tabindex="0"]')].filter(el => !el.disabled && el.getClientRects().length);
-    const first = items[0], last = items.at(-1), active = document.activeElement;
-    if (!items.length) return e.preventDefault();
-    if (e.shiftKey && (active === first || !dialog.contains(active) || active.matches('[role=dialog]'))) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && (active === last || !dialog.contains(active))) { e.preventDefault(); first.focus(); }
-  }
+  if (e.key === 'Escape' && openMenu) return closeMenu(true);
   if (!openMenu || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
   const items = [...openMenu.el.querySelectorAll('button')], i = items.indexOf(document.activeElement);
   e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
 });
 addEventListener('resize', () => { closeMenu(); layout(); layoutAllSegments(); });
 
+let dismissVehicleError;
 const vehicleCard = document.querySelector('.shell-vehicle-card');
 const vehicleOptions = [...$('vehicle-strip').querySelectorAll('[data-vehicle]')];
 function selectVehicleOption(option) {
@@ -609,16 +742,32 @@ function showVehicles() {
     option.setAttribute('aria-checked', source.getAttribute('aria-checked'));
     option.querySelector('img').src = image;
     option.querySelector('span').textContent = name;
+    const prefetch = () => preview.prefetchVehicles([source.dataset.vehicle]);
+    option.addEventListener('pointerenter', prefetch);
+    option.addEventListener('focus', prefetch);
     option.addEventListener('click', async () => {
       closeMenu(true);
       if (source.getAttribute('aria-checked') === 'true') return;
+      dismissVehicleError?.();
+      const model = source.dataset.vehicle;
+      const previous = vehicleOptions.find(option => option.dataset.vehicle === currentVehicle());
       vehicleCard.setAttribute('aria-busy', 'true');
+      vehicleCard.setAttribute('aria-label', 'Loading ' + name);
+      vehicleCard.querySelector('.name').textContent = 'Loading…';
+      let vehicle;
+      const parked = parkedView() ? prepareParkedVehicle(model).catch(error => error) : null;
       try {
-        await preview.selectVehicle(source.dataset.vehicle);
+        await preview.selectVehicle(model, parked && (async () => {
+          const result = await parked;
+          if (!parkedView()) return;
+          if (result instanceof Error) throw result;
+          vehicle = result;
+        }));
         selectVehicleOption(source);
-        void syncParkedView();
+        await syncParkedView(false, vehicle);
       } catch (error) {
-        toast(error.message);
+        selectVehicleOption(previous);
+        dismissVehicleError = toast(error.message);
       } finally {
         vehicleCard.removeAttribute('aria-busy');
       }
@@ -627,7 +776,7 @@ function showVehicles() {
   }
   menu.addEventListener('keydown', e => { if (e.key === 'Tab') closeMenu(true); });
   const compact = matchMedia('(max-width:639px), (max-width:959px) and (max-height:500px), (max-width:959px) and (orientation:portrait)').matches;
-  showMenu(vehicleCard, menu, {up: !compact, width: vehicleCard.getBoundingClientRect().width});
+  showMenu(vehicleCard, menu, {up: !compact, alignRight: compact, width: compact ? Math.min(280, innerWidth - 32) : vehicleCard.getBoundingClientRect().width});
 }
 vehicleCard.addEventListener('click', showVehicles);
 vehicleCard.addEventListener('keydown', e => {
@@ -635,42 +784,6 @@ vehicleCard.addEventListener('keydown', e => {
   e.preventDefault();
   e.stopPropagation();
   showVehicles();
-});
-
-/* ---------- Toolbar account area ---------- */
-function renderAccount() {
-  const box = $('account-actions');
-  if (S.plan === 'guest') box.innerHTML = '<button type="button" class="tb-btn raised-btn" id="sign-in">Sign in</button>';
-  else box.innerHTML = (pro() ? '<span class="pro-tag">Pro</span>' : '<button type="button" class="tb-btn raised-btn" id="upgrade-top">Upgrade</button>') +
-    '<button type="button" class="avatar" id="account" aria-haspopup="menu" aria-expanded="false" aria-label="Account" data-tip="Account"><span></span></button>';
-  if (S.plan!=='guest') box.querySelector('.avatar span').textContent=(S.email[0] || 'P').toUpperCase();
-}
-$('account-actions').addEventListener('click', (e) => {
-  if (e.target.closest('#sign-in')) openSignIn(null);
-  else if (e.target.closest('#upgrade-top')) openUpgrade('top');
-  else if (e.target.closest('#account')) {
-    const t = e.target.closest('#account'); if (openMenu?.trigger === t) return closeMenu();
-    const m = h(`<div class="format-options proto" role="menu" aria-label="Account"><div class="menu-head"><b></b><span>${pro() ? 'Pro plan' : 'Free plan'}</span></div>
-      ${(!hasBilling && pro() || billingAccount?.subscription) ? '<button type="button" role="menuitem" data-act="manage">Manage subscription</button>' : ''}
-      ${!pro() ? '<button type="button" role="menuitem" data-act="upgrade">Upgrade to Pro</button>' : ''}
-      <button type="button" role="menuitem" data-act="signout">Sign out</button></div>`);
-    m.querySelector('.menu-head b').textContent=S.email;
-    m.addEventListener('click', async (ev) => {
-      const act = ev.target.closest('[data-act]')?.dataset.act; if (!act) return; closeMenu();
-      try {
-        if (act === 'upgrade') openUpgrade('top');
-        if (act === 'manage') {
-          if (hasBilling) location.assign((await billingRequest('portal',{})).url);
-          else toast('The billing portal requires the connected workbench.');
-        }
-        if (act === 'signout') {
-          if (hasBilling) await billingRequest('signout',{});
-          applyAccount({email:null,pro:false});
-        }
-      } catch(error) { toast(error.message); }
-    });
-    showMenu(t, m, { alignRight: true, width: 232 });
-  }
 });
 
 /* ---------- Inspector: interaction, camera, layers, guide, export ---------- */
@@ -691,13 +804,13 @@ function renderInteraction(animate, animateControls) {
     sec.replaceChildren();
     return;
   }
-  const eventGroup = S.plan + '-' + S.scene;
+  const eventGroup = S.scene;
   if (!sec.firstElementChild || sec.dataset.group !== eventGroup) {
     sec.dataset.group = eventGroup;
-    sec.innerHTML = `<h2>Interaction${pro() ? '' : '<span class="pro-tag">Pro</span>'}</h2>
+    sec.innerHTML = `<h2>Interaction</h2>
     <div class="event-list" role="group" aria-label="Interaction events">${SCENE_EVENTS.filter(([event]) => sceneHasEvent(S.scene, event)).map(([event]) => {
       const label = eventLabel(event);
-      const toggle = `<button type="button" class="layer-row${pro() ? '' : ' locked'}" role="switch" data-event="${event}"><span>${label}</span>${LAYER_CHECK}</button>`;
+      const toggle = `<button type="button" class="layer-row" role="switch" data-event="${event}"><span>${label}</span>${LAYER_CHECK}</button>`;
       if (event !== 'roadworks') return toggle;
       return `<div class="roadworks-controls" role="group" aria-label="Roadworks setup">${toggle}
         <div class="event-disclosure"><div class="event-disclosure-clip"><div class="properties event-params">
@@ -713,16 +826,23 @@ function renderInteraction(animate, animateControls) {
     const on = active() && S.event === event;
     const unavailable = !eventAvailable(event);
     const parkingLocked = parkingInteractionsLocked();
-    const tip = parkingLocked ? 'Available after the parking exit' : unavailable ? label + ' needs two lanes in the same direction. Choose 4 or 6 lanes.' : !pro() ? (S.plan === 'guest' ? 'Sign in to use ' : 'Upgrade to Pro to use ') + label :
+    const tip = parkingLocked ? 'Available after the parking exit' : unavailable ? label + ' needs two lanes in the same direction. Choose 4 or 6 lanes.' :
       on ? 'Turn off ' + label : active() ? (S.event === 'lanechange' && event === 'cutin' ? 'Queue ' : 'Switch to ') + label : 'Play ' + label;
     setToggle(row, 'aria-checked', on, animateControls);
     row.dataset.tip = tip;
     if (unavailable || parkingLocked) row.setAttribute('aria-disabled', 'true');
     else row.removeAttribute('aria-disabled');
-    if (unavailable || parkingLocked || !pro()) row.setAttribute('aria-description', tip);
+    if (unavailable || parkingLocked) row.setAttribute('aria-description', tip);
     else row.removeAttribute('aria-description');
   }
   const seg = sec.querySelector('.segment[data-key=side]');
+  if (seg) {
+    const enabled = active() && S.event === 'roadworks';
+    const disclosure = seg.closest('.event-disclosure');
+    disclosure.inert = !enabled;
+    disclosure.setAttribute('aria-hidden', String(!enabled));
+    for (const button of seg.querySelectorAll('button')) button.disabled = !enabled;
+  }
   if (seg && seg.querySelector('[aria-checked=true]')?.dataset.value !== S.passOn) {
     const btn = seg.querySelector(`[data-value=${S.passOn}]`); if (btn) pick(seg, btn);
   }
@@ -733,9 +853,8 @@ function slideToStart() {
   clearTimeout(slideToStart.timer); slideToStart.timer = setTimeout(() => tl.classList.remove('is-resetting'), 760);
 }
 function changeRoute(side) {
-  if (side === S.passOn) return;
+  if (!active() || S.event !== 'roadworks' || side === S.passOn) return;
   S.passOn = side;
-  if (!(active() && S.event === 'roadworks')) return;
   void preview.apply(bridge => {
     bridge.cutRoadworksSide(S.passOn);
     updateTimeline();
@@ -745,7 +864,6 @@ $('interaction-settings').addEventListener('click', (e) => {
   const row = e.target.closest('[data-event]');
   if (!row || row.getAttribute('aria-disabled') === 'true') return;
   const event = row.dataset.event;
-  if (!pro()) return S.plan === 'guest' ? openSignIn(event) : openUpgrade(event);
   if (isParkingScene(S.scene)) {
     const state = preview.bridge()?.get({audit:false});
     if (parkingInteractionsLocked() || state?.parking?.mode === 'out') return;
@@ -768,7 +886,8 @@ $('interaction-settings').addEventListener('click', (e) => {
       playing: true, laneChange: null, laneChangePhases: null});
     if (next === 'cutin') S.cutInSeed = newCutInSeed();
     lastGuide = -1;
-    renderAll({animatePlayback: false, animateControls: e.detail > 0});
+    const animateControls = e.detail > 0;
+    renderAll({animatePlayback: animateControls, animateDisclosure: false, animateControls});
     return;
   }
   S.liveRoad = false;
@@ -926,8 +1045,7 @@ function renderLayers(animate) {
     row.hidden = !sceneHasExteriorLayers(S.scene);
     setToggle(row, 'aria-pressed', S.layers[row.dataset.layer] === true);
   }
-  // Roadworks negotiates with background traffic, so Traffic stays yours there; the scripted events own it.
-  const locked = active() && S.event !== 'roadworks', tip = 'Traffic is set by the event';
+  const locked = active() && !['roadworks', JUNCTION_LEFT_TURN].includes(S.event), tip = 'Traffic is set by the event';
   trafficRow.disabled = locked;
   trafficRow.classList.toggle('event-controlled', locked);
   setToggle(trafficRow, 'aria-pressed', locked || S.layers.traffic, animate);
@@ -935,12 +1053,19 @@ function renderLayers(animate) {
   if (locked) trafficRow.setAttribute('aria-description', tip);
   else trafficRow.removeAttribute('aria-description');
 }
+const layerRequests = new Map();
 $('layers').addEventListener('click', (e) => {
   const r = e.target.closest('.layer-row'); if (!r || r.disabled || r.closest('[hidden]')) return;
   const on = r.getAttribute('aria-pressed') !== 'true';
   setToggle(r, 'aria-pressed', on, e.detail > 0);
   S.layers[r.dataset.layer] = on;
-  const change = updateSceneParam(r.dataset.layer, on);
+  const layer = r.dataset.layer, request = (layerRequests.get(layer) ?? 0) + 1, scene = S.scene;
+  layerRequests.set(layer, request);
+  const change = updateSceneParam(r.dataset.layer, on, () => {
+    if (request !== layerRequests.get(layer) || scene !== S.scene) return;
+    S.layers[r.dataset.layer] = !on;
+    setToggle(r, 'aria-pressed', !on, false);
+  });
   if (S.event === 'roadworks' && r.dataset.layer === 'traffic') void change.then(() => updateTimeline());
 });
 function renderGuide() {
@@ -982,10 +1107,8 @@ function renderExport() {
 document.querySelector('.format-trigger[aria-controls=format-options]').addEventListener('click', (e) => {
   const t = e.currentTarget; if (openMenu?.trigger === t) return closeMenu();
   const m = $('format-options');
-  m.innerHTML = currentFormats().map(([v, label]) => { const locked = v === 'video' && !pro();
-    return `<button type="button" role="option" aria-selected="${currentFormat() === v}" tabindex="-1" data-value="${v}"${locked ? ' aria-disabled="true" class="has-tag"' : ''}>${label}${locked ? '<span class="pro-tag">Pro</span>' : ''}</button>`; }).join('');
+  m.innerHTML = currentFormats().map(([v, label]) => `<button type="button" role="option" aria-selected="${currentFormat() === v}" tabindex="-1" data-value="${v}">${label}</button>`).join('');
   m.onclick = (ev) => { const b = ev.target.closest('button[data-value]'); if (!b) return; closeMenu(true);
-    if (b.dataset.value === 'video' && !pro()) return S.plan === 'guest' ? openSignIn('video') : openUpgrade('video');
     S[parkedView() ? 'parkedFormat' : 'format'] = b.dataset.value; renderExport(); };
   showMenu(t, m, { up: true, own: false, alignRight: true, width: Math.max(176, t.getBoundingClientRect().width) });
 });
@@ -999,20 +1122,11 @@ document.querySelector('.format-trigger[aria-controls=image-size-options]').addE
 $('export').addEventListener('click', async () => {
   const button=$('export'), format=currentFormat(), width=Number(S.size), parked=parkedView();
   if(button.disabled) return;
-  const intent=format==='video'?'video':'export';
-  const requiresPro = format === 'video' || width === 3840;
-  if(requiresPro&&!pro()) {
-    return S.plan==='guest'?openSignIn(intent):openUpgrade(intent);
-  }
   const base = parked ? 'parked' : active() ? eventLabel(S.event).toLowerCase().replaceAll(' ', '-') : S.scene;
   const name = { png: base + '.png', kit: base + '-perspective-kit.zip', camera: base + '-camera.json', depth: base + '-depth.png', video: base + '.mp4' }[format];
   button.disabled=true;
   button.setAttribute('aria-busy','true');
   try {
-    if(hasBilling&&requiresPro) {
-      const account=await billingRequest('session');
-      if(!account.pro) { applyAccount(account); return account.email?openUpgrade(intent):openSignIn(intent); }
-    }
     button.textContent='Exporting…';
     let blob;
     if (parked) {
@@ -1057,7 +1171,7 @@ function buildTimeline() {
   assist.innerHTML = '<span class="playback-wheel-space" aria-hidden="true"></span><span class="playback-label-measure" aria-hidden="true">Driving assist</span>';
   // One shot: the wheel travels with the plate's left edge, and the "Driving assist" words travel to the
   // right end of the bar, where they become the time. Only the words themselves crossfade.
-  playback.append(tl, h('<div class="playback-leading"><span class="playback-wheel" id="playback-wheel" role="img" aria-label="Driving assist on"></span><span class="tl-divider" aria-hidden="true"></span></div>'),
+  playback.append(tl, h(`<div class="playback-leading"><span class="playback-wheel" id="playback-wheel" role="img" aria-label="Driving assist on">${assistWheelOff}${assistWheelOn}</span><span class="tl-divider" aria-hidden="true"></span></div>`),
     h('<span class="playback-text" aria-hidden="true"><span class="pt-label">Driving assist</span><span class="pt-time tl-time" id="tl-time">0.0 s</span></span>'));
   const footer = h('<div id="playback-footer"></div>');
   playback.before(footer);
@@ -1108,7 +1222,7 @@ function buildTimeline() {
     });
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== ' ' || !isTimeline() || dialog || openMenu || e.target.closest?.('button, input, select, textarea, [role=radio], [role=switch]')) return;
+    if (e.key !== ' ' || !isTimeline() || openMenu || e.target.closest?.('button, input, select, textarea, [role=radio], [role=switch]')) return;
     e.preventDefault(); $('tl-play').click();
   });
   $('tl-range').addEventListener('input', (e) => {
@@ -1152,8 +1266,10 @@ function updateTimeline(state) {
     S.junctionTiming = run?.event === S.event ? run.timing : undefined;
   }
   if (isParkingEvent(S.event)) {
-    const run = (state ?? preview.bridge()?.get({audit: false}))?.event;
+    const current = state ?? preview.bridge()?.get({audit: false});
+    const run = current?.event;
     if (run?.event === S.event) S.parkingRun = run;
+    renderParkingStatus(current);
   }
   if (isAdjacentCutIn() && !isRampMerge()) {
     const road = (state ?? preview.bridge()?.get({audit: false}))?.roadworks;
@@ -1227,309 +1343,12 @@ function tick() {
       if (!S.playing && playback.time >= playback.duration) S.t = total();
       updateTimeline(state);
     }
+  } else if (isParkingScene(S.scene) && !parkedView()) {
+    const state = preview.bridge()?.get({audit: false});
+    if (state?.parking) renderParkingStatus(state);
   }
   requestAnimationFrame(tick);
 }
-
-/* ---------- Dialogs ---------- */
-let dialog = null, returnFocus = null;
-function openDialog(el) {
-  const opener = dialog?.contains(document.activeElement) ? returnFocus : document.activeElement;
-  closeDialog(true); returnFocus = opener; dialog = el; document.body.append(el);
-  (el.querySelector('[role=dialog]') || el).focus({ preventScroll: true });
-  el.addEventListener('pointerdown', (e) => { if (e.target === el) closeDialog(); });
-  // A double click must not reach the button that replaces the one under the pointer (Continue, Simulate payment).
-  el.addEventListener('click', (e) => { if (e.detail > 1) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-}
-function closeDialog(silent) {
-  if (!dialog) return;
-  if (openMenu && dialog.contains(openMenu.trigger)) closeMenu();
-  dialog.remove();
-  dialog = null;
-  if (!silent) { S.intent = null; returnFocus?.focus?.(); }
-}
-const CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-const SELECT_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-const GOOGLE = '<svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18Z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33Z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58Z"/></svg>';
-function authShell(inner) {
-  return h(`<div class="scrim"><div class="dlg auth" role="dialog" aria-modal="true" aria-labelledby="auth-title" tabindex="-1">
-    <button type="button" class="dlg-close" data-close aria-label="Close">${CLOSE}</button>${inner}</div></div>`);
-}
-function openSignIn(intent) {
-  S.intent = intent; closeMenu();
-  const el = authShell(`<div class="auth-head"><h2 id="auth-title">${intent ? 'Sign in to continue' : 'Sign in to DriveScene Studio'}</h2>
-      <p class="lead">${intent ? 'Interaction events need an account and Pro.' : 'Keep your settings and unlock Pro when you need it.'}</p></div>
-    ${!hasBilling ? `<button type="button" class="d-btn lg block" id="si-google">${GOOGLE}Continue with Google</button><div class="divider">or</div>` : ''}
-    <form novalidate>
-      <label class="field"><span>Email</span><input class="lg" id="si-email" type="email" autocomplete="email" placeholder="you@studio.com" aria-describedby="si-err"><span class="err" id="si-err" role="alert" hidden></span></label>
-      <button type="submit" class="d-btn primary lg block">Continue with email</button>
-    </form>
-    ${!hasBilling ? '<p class="fine">Preview sign-in uses a sample six-digit code.</p>' : ''}`);
-  el.querySelector('#si-email').value=S.email;
-  el.querySelector('form').addEventListener('submit', async e => {
-    e.preventDefault();
-    const input=el.querySelector('#si-email'), email=input.value.trim();
-    if(!/^\S+@\S+\.\S+$/.test(email)) {
-      setFormError(el,'si-err','Enter a valid email address.');
-      input.focus();
-      return;
-    }
-    await submitBillingForm(el,'si-err',async()=>{
-      if(hasBilling) await billingRequest('login',{email});
-      if(dialog!==el) return;
-      S.email=email;
-      openCode();
-    });
-  });
-  el.querySelector('#si-google')?.addEventListener('click', () => { S.email = S.email || 'peixin@gmail.com'; finishSignIn({email:S.email,pro:false}); });
-  el.querySelector('[data-close]').addEventListener('click', () => closeDialog());
-  openDialog(el);
-}
-function setFormError(el,id,message) {
-  const row=el.querySelector('#'+id);
-  row.textContent=message;
-  row.hidden=!message;
-}
-async function submitBillingForm(el, errorId, operation) {
-  const button=el.querySelector('button[type=submit]');
-  if(button.disabled) return;
-  button.disabled=true;
-  setFormError(el,errorId,'');
-  try { await operation(); }
-  catch(error) { setFormError(el,errorId,error.message); }
-  finally { button.disabled=false; }
-}
-function openCode() {
-  const intent = S.intent;
-  const el = authShell(`<div class="auth-head"><h2 id="auth-title">Check your email</h2>
-      <p class="lead"></p></div>
-    <form novalidate>
-      <label class="field"><span>Code</span><input class="lg code-input" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-describedby="code-err"><span class="err" id="code-err" role="alert" hidden></span></label>
-      <button type="submit" class="d-btn primary lg block">Sign in</button>
-    </form>
-    <p class="fine"><a href="#" data-back>Use a different email</a></p>`);
-  el.querySelector('.lead').textContent=hasBilling?'Enter the six-digit code sent to '+S.email+'.':'Enter any six digits for the prototype.';
-  el.querySelector('form').addEventListener('submit', async e => {
-    e.preventDefault();
-    const inp=el.querySelector('#code'),code=inp.value.trim();
-    if(!/^\d{6}$/.test(code)) { setFormError(el,'code-err','Enter the six digits from the email.');return inp.focus(); }
-    await submitBillingForm(el,'code-err',async()=>{
-      const account=hasBilling?await billingRequest('verify',{email:S.email,code}):{email:S.email,pro:false};
-      if(dialog===el) finishSignIn(account);
-      else if(hasBilling) applyAccount(account);
-    });
-  });
-  el.querySelector('[data-back]').addEventListener('click', (e) => { e.preventDefault(); openSignIn(intent); });
-  el.querySelector('[data-close]').addEventListener('click', () => closeDialog());
-  openDialog(el); S.intent = intent;
-  el.querySelector('#code').focus();
-}
-function finishSignIn(account) {
-  const intent = S.intent;
-  closeDialog(true); S.intent=null; applyAccount(account);
-  if (SCENE_EVENTS.some(([event]) => event === intent)) focusEvent(intent);
-  if (intent && !pro()) openUpgrade(intent);
-  else if (intent === 'video') { S.format='video';renderExport(); }
-  else if (Object.hasOwn(EVENTS,intent)) startEvent(intent);
-  else toast('Signed in as ' + S.email);
-}
-function billingPrice({ amount, currency, key }) {
-  if (!currency) return [];
-  const money = new Intl.NumberFormat('en', {
-    style: 'currency',
-    currency: currency.toUpperCase(),
-    currencyDisplay: 'code',
-    trailingZeroDisplay: 'stripIfInteger',
-  });
-  // "US$9" reads as a price at a glance; other currencies keep their ISO code ("EUR 9").
-  const price = money.formatToParts(amount / 10 ** money.resolvedOptions().maximumFractionDigits)
-    .map(({ type, value }) => type === 'currency' ? (value === 'USD' ? 'US$' : value + ' ') : type === 'literal' ? '' : value)
-    .join('');
-  const term = { monthly: '/ month', yearly: '/ year' }[key] ?? 'for 1 year';
-  return [price, term];
-}
-const BILLING_RENEWAL = { monthly: 'Monthly plan, renews until you cancel.', yearly: 'Yearly plan, renews until you cancel.' };
-const CHECKOUT_NOTE = { paddle: 'Secure checkout by Paddle' };
-
-const BILLING_PRICE = '<div class="up-price"><p class="price"><strong></strong> <span></span></p><p class="renewal"></p></div>';
-function showBillingPrice(group, offer) {
-  const [amount, term] = billingPrice(offer);
-  if (!amount) return;
-  group.querySelector('strong').textContent = amount;
-  group.querySelector('.price span').textContent = term;
-  const renewal = group.querySelector('.renewal');
-  renewal.textContent = BILLING_RENEWAL[offer.key] ?? '';
-  renewal.hidden = !renewal.textContent;
-  group.dataset.ready = '';
-}
-
-function openCheckoutPreview(intent, offer) {
-  const el = h(`<div class="scrim"><div class="dlg upgrade checkout-demo" role="dialog" aria-modal="true" aria-labelledby="checkout-demo-title" aria-describedby="checkout-demo-note" tabindex="-1">
-    <button type="button" class="dlg-close" data-close aria-label="Close">${CLOSE}</button>
-    <div class="up-head"><h2 id="checkout-demo-title">Demo checkout</h2>
-      <p class="lead" id="checkout-demo-note">No payment is taken. The live workbench opens Paddle at this step.</p></div>
-    <div class="co-summary"><span>DriveScene Studio Pro</span>${BILLING_PRICE}</div>
-    <div class="actions">
-      <button type="button" class="d-btn lg" data-back>Back</button>
-      <button type="button" class="d-btn primary lg" data-complete>Simulate payment</button>
-    </div>
-  </div></div>`);
-  showBillingPrice(el.querySelector('.up-price'), offer);
-  el.querySelector('[data-close]').onclick = () => closeDialog();
-  el.querySelector('[data-back]').onclick = () => openUpgrade(intent);
-  el.querySelector('[data-complete]').onclick = event => {
-    if (event.currentTarget.disabled) return;
-    event.currentTarget.disabled = true;
-    setPreviewPlan('pro');
-    showProActive(el, intent);
-  };
-  openDialog(el);
-}
-
-function showProActive(el, intent) {
-  const box = el.querySelector('[role=dialog]');
-  box.classList.add('pro-active');
-  box.setAttribute('aria-labelledby', 'pro-active-title');
-  box.setAttribute('aria-describedby', 'pro-active-note');
-  box.replaceChildren(h(`<button type="button" class="dlg-close" data-close aria-label="Close">${CLOSE}</button>`),
-    h(`<div class="up-head"><h2 id="pro-active-title">Pro is active</h2>
-      <p class="lead" id="pro-active-note">Demo payment complete. No charge was made.</p></div>`),
-    h(`<ul class="benefits">${PRO_BENEFITS.map(benefit => `<li>${CHECK}${benefit}</li>`).join('')}</ul>`),
-    h('<button type="button" class="d-btn primary lg block" data-done>Done</button>'));
-  box.querySelector('[data-close]').onclick = () => closeDialog();
-  box.querySelector('[data-done]').onclick = () => { closeDialog(); continueProIntent(intent); };
-  box.querySelector('[data-done]').focus({ preventScroll: true });
-}
-
-function continueProIntent(intent) {
-  if (!pro()) return;
-  if (intent === 'video') { S.format = 'video'; renderExport(); }
-  else if (Object.hasOwn(EVENTS, intent)) { focusEvent(intent); startEvent(intent); }
-}
-
-function renderBillingPicker(field, label, choices, current, select) {
-  field.replaceChildren();
-  field.hidden = choices.length < 2;
-  if (field.hidden) return;
-  const id = field.id;
-  const caption = h(`<span class="picker-label" id="${id}-label"></span>`);
-  caption.textContent = label;
-  const trigger = h(`<button type="button" class="format-trigger" aria-labelledby="${id}-label ${id}-value"
-    aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}-options">
-    <span id="${id}-value"></span>${SELECT_CHEVRON}</button>`);
-  const value = trigger.querySelector('span');
-  const menu = h(`<div id="${id}-options" class="format-options" role="listbox" aria-labelledby="${id}-label" hidden></div>`);
-  for (const [key, name] of choices) {
-    const option = h('<button type="button" role="option" tabindex="-1"></button>');
-    option.setAttribute('aria-selected', String(key === current));
-    option.textContent = name;
-    if (key === current) value.textContent = name;
-    option.onclick = () => {
-      menu.querySelector('[aria-selected=true]').setAttribute('aria-selected', 'false');
-      option.setAttribute('aria-selected', 'true');
-      value.textContent = name;
-      closeMenu(true);
-      select(key);
-    };
-    menu.append(option);
-  }
-  const show = () => showMenu(trigger, menu, { up: 'auto', own: false });
-  trigger.onclick = () => openMenu?.trigger === trigger ? closeMenu(true) : show();
-  trigger.onkeydown = event => {
-    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    show();
-  };
-  menu.onkeydown = event => { if (event.key === 'Tab') closeMenu(true); };
-  field.append(caption, trigger, menu);
-}
-
-const PRO_BENEFITS = ['Interaction timeline', '4K still export', '1080p MP4 export'];
-async function openUpgrade(intent) {
-  S.intent = intent; closeMenu();
-  const title = intent === 'video' ? 'Export video with Pro' : intent==='export' ? 'Export in 4K with Pro'
-    : intent && intent !== 'top' ? 'Unlock interactions with Pro' : 'Upgrade to Pro';
-  const el = h(`<div class="scrim"><div class="dlg upgrade" role="dialog" aria-modal="true" aria-labelledby="up-title" tabindex="-1">
-    <button type="button" class="dlg-close" data-close aria-label="Close">${CLOSE}</button>
-    <div class="up-head"><h2 id="up-title">${title}</h2>${BILLING_PRICE}</div>
-    <ul class="benefits">${PRO_BENEFITS.map(benefit => `<li>${CHECK}${benefit}</li>`).join('')}</ul>
-    <form>
-      <div class="field" id="billing-plan" hidden></div>
-      <div class="field" id="billing-method" hidden></div>
-      <p class="err" role="alert" id="billing-error" hidden></p>
-      <div class="up-action">
-        <button type="submit" class="d-btn primary lg block" id="checkout" disabled aria-describedby="checkout-note">Continue to checkout</button>
-        <p class="checkout-note" id="checkout-note" hidden>${LOCK}<span></span></p>
-      </div>
-    </form>
-  </div></div>`);
-  el.querySelector('[data-close]').addEventListener('click', () => closeDialog());
-  openDialog(el);
-  const paymentNames = { card: 'Card', paddle: 'Card or PayPal', wechat_pay: 'WeChat Pay', alipay: 'Alipay', hosted: 'Hosted checkout' };
-  const note = el.querySelector('#checkout-note');
-  const showNote = method => {
-    note.querySelector('span').textContent = CHECKOUT_NOTE[method] ?? 'Secure hosted checkout';
-    note.hidden = false;
-  };
-  try {
-    const offers = hasBilling ? await billingRequest('offers') : [
-      { key: 'monthly', amount: 900, currency: 'usd', methods: ['paddle'] },
-    ];
-    if (dialog !== el) return;
-    if (!offers.length) {
-      setFormError(el, 'billing-error', 'Checkout is currently unavailable.');
-      return;
-    }
-    let paymentMethod;
-    const applyOffer = key => {
-      S.billing = key;
-      const { methods } = offers.find(offer => offer.key === key);
-      paymentMethod = methods[0];
-      showNote(paymentMethod);
-      renderBillingPicker(el.querySelector('#billing-method'), 'Payment method',
-        methods.map(method => [method, paymentNames[method]]), paymentMethod, method => { paymentMethod = method; showNote(method); });
-    };
-    const current = offers.find(offer => offer.key === S.billing) ?? offers[0];
-    applyOffer(current.key);
-    if (offers.length === 1) {
-      showBillingPrice(el.querySelector('.up-price'), current);
-    } else {
-      el.querySelector('.up-price').hidden = true;
-      const walletLabel = offers.some(offer => offer.key === 'annual-pass') ? ' (wallets)' : '';
-      renderBillingPicker(el.querySelector('#billing-plan'), 'Plan',
-        offers.map(offer => [offer.key, billingPrice(offer).join(' ') + (offer.key === 'wallet-year' ? walletLabel : '')]),
-        current.key, applyOffer);
-    }
-    const button = el.querySelector('#checkout');
-    button.disabled = false;
-    el.querySelector('form').onsubmit = async e => {
-      e.preventDefault();
-      if (button.disabled) return;
-      if (!hasBilling) return openCheckoutPreview(intent, current);
-      setCheckoutBusy(button, true);
-      setFormError(el, 'billing-error', '');
-      try {
-        const payment = await billingRequest('checkout', { offer: S.billing, method: paymentMethod });
-        if (payment.pending) throw Error('Payment is being confirmed. Check your account shortly.');
-        // Stay busy while the browser leaves for the hosted checkout, so a second click cannot open another.
-        if (dialog === el) return location.assign(payment.url);
-      } catch (error) { setFormError(el, 'billing-error', error.message); }
-      setCheckoutBusy(button, false);
-    };
-  } catch (error) { setFormError(el, 'billing-error', error.message); }
-}
-function setCheckoutBusy(button, busy) {
-  if (busy) { button.style.minWidth = button.offsetWidth + 'px'; button.dataset.label = button.textContent; button.textContent = 'Loading…'; }
-  else if (button.dataset.label) { button.textContent = button.dataset.label; delete button.dataset.label; }
-  button.disabled = busy;
-  button.setAttribute('aria-busy', String(busy));
-}
-// Returning from the hosted checkout with the browser's Back button restores this page from cache.
-addEventListener('pageshow', event => {
-  const button = event.persisted && dialog?.querySelector('#checkout[aria-busy=true]');
-  if (button) setCheckoutBusy(button, false);
-});
 
 /* ---------- Scene nav, assist, theme ---------- */
 function selectScene(scene, animate = false) {
@@ -1541,6 +1360,7 @@ function selectScene(scene, animate = false) {
     canViewParked = false;
     restoreParkedEntry = false;
     if (parkedView() || parkedPosition) void hideParked();
+    renderParkingStatus(null);
   }
   S.scene = scene;
   const rows = [...document.querySelectorAll('#scene-nav .scene-row')];
@@ -1554,6 +1374,12 @@ function selectScene(scene, animate = false) {
   const lanes = document.querySelector('.segment[data-param=lanes]');
   lanes.closest('.property').hidden = scene !== 'road';
 }
+function replaceSceneUrl(scene) {
+  const url = new URL(location.href);
+  url.searchParams.set('scene', scene);
+  url.searchParams.delete('type');
+  history.replaceState(history.state, '', url);
+}
 // Each scene keeps its own camera; the event scene also keeps its event, frame and play state.
 const sceneMemory = {};
 function changeScene(scene, animate) {
@@ -1562,13 +1388,10 @@ function changeScene(scene, animate) {
   closeMenu();
   sceneMemory[S.scene] = {camera: S.camera, eventCamera: S.eventCamera, ...(active() && {event: S.event, t: Math.max(0, S.t - (S.roadRun?.handoff ?? 0)), playing: S.playing, cutInSeed: S.cutInSeed})};
   selectScene(scene, animate);
-  const url = new URL(location.href);
-  url.searchParams.set('scene', scene);
-  url.searchParams.delete('type');
-  history.replaceState(history.state, '', url);
+  replaceSceneUrl(scene);
   Object.assign(S, {event: 'none', playing: false, t: 0, liveRoad: false, roadRun: null});
   const saved = sceneMemory[scene];
-  if (saved?.event && pro()) Object.assign(S, {event: saved.event, t: saved.t, playing: saved.playing, cutInSeed: saved.cutInSeed});
+  if (saved?.event) Object.assign(S, {event: saved.event, t: saved.t, playing: saved.playing, cutInSeed: saved.cutInSeed});
   S.camera = saved?.camera ?? S.camera;
   setParkedUrl();
   S.eventCamera = saved?.eventCamera ?? (!isParkingScene(scene) && S.camera === 'high' ? 'high' : 'auto');
@@ -1583,7 +1406,7 @@ $('scene-nav').addEventListener('click', (e) => {
 $('mobile-scene').addEventListener('click', (e) => {
   const trigger = e.currentTarget;
   if (openMenu?.trigger === trigger) return closeMenu(true);
-  const menu = h('<div class="shell-scene-menu" id="mobile-scene-menu" role="menu" aria-label="Scenes"></div>');
+  const menu = h('<div class="shell-vehicle-menu shell-scene-menu" id="mobile-scene-menu" role="menu" aria-label="Scenes"></div>');
   let group;
   for (const row of $('scene-nav').querySelectorAll('.nav-title, .scene-row')) {
     if (row.classList.contains('nav-title')) {
@@ -1599,7 +1422,9 @@ $('mobile-scene').addEventListener('click', (e) => {
     group.append(option);
   }
   menu.addEventListener('keydown', (ev) => { if (ev.key === 'Tab') closeMenu(true); });
-  showMenu(trigger, menu);
+  showMenu(trigger, menu, {width: Math.min(260, innerWidth - 32)});
+  const top = parseFloat(menu.style.top) || trigger.getBoundingClientRect().bottom + 4;
+  menu.style.maxHeight = Math.max(120, innerHeight - top - 16) + 'px';
 });
 function setSceneAssist(value) {
   S.assist = value;
@@ -1684,6 +1509,7 @@ window.addEventListener('message', event => {
     }
   }
   refreshParkedAvailability(current);
+  renderParkingStatus(current);
 });
 const themeButton = $('theme');
 const renderThemeLabel = () => themeButton.setAttribute('aria-label', `Switch to ${themeName() === 'dark' ? 'light' : 'dark'} theme`);
@@ -1696,35 +1522,64 @@ themeButton.addEventListener('click', async () => {
   const animate = Boolean(document.startViewTransition) && !reducedMotion();
   requestedTheme = target;
   try { localStorage.setItem('sr-ui-draft-theme', target); } catch {}
+  let preparedBridge, preparedParked, parkedThemeLayer, presentedParked = false;
+  const prepareParked = () => {
+    if (parkedView() && parkedPosition === 1) preparedParked = paintParkedView(target, true);
+    if (!preparedParked || !animate) return;
+    const source = parkedRig.canvas;
+    parkedThemeLayer = document.createElement('canvas');
+    parkedThemeLayer.className = 'parked-view';
+    parkedThemeLayer.setAttribute('aria-hidden', 'true');
+    parkedThemeLayer.style.pointerEvents = 'none';
+    parkedThemeLayer.width = source.width;
+    parkedThemeLayer.height = source.height;
+    parkedThemeLayer.getContext('2d', {alpha: false}).drawImage(source, 0, 0);
+  };
   const applyShell = () => {
     if (request !== themeRequest) return;
+    preparedBridge?.startThemeBlend?.();
+    if (preparedParked && preparedParked === parkedFrame && parkedView() && parkedPosition === 1 && parkedRigTheme === target) {
+      if (parkedThemeLayer) startParkedThemeBlend(parkedThemeLayer, preparedParked);
+      else {
+        stopParkedThemeBlend();
+        compositeParked(null, parkedRig.canvas, 1);
+      }
+      presentedParked = true;
+    }
     root.dataset.theme = target;
     renderThemeLabel();
   };
   const refreshParked = () => {
     if (request !== themeRequest) return;
     if (parkedView()) setParkedUrl();
-    paintParkedView();
+    if (!presentedParked) paintParkedView();
+    else if (!animate && parkedView()) rememberParkedFrame(parkedFrame.model);
   };
   themeTransition?.skipTransition();
   const sceneTheme = preview.apply(bridge => {
-    if (request === themeRequest) return bridge.theme(target, {animate});
+    if (request !== themeRequest) return;
+    preparedBridge = bridge;
+    return bridge.theme(target, {animate, deferBlend: animate});
   }, {acrossScenes: true});
   if (!animate) {
+    prepareParked();
     applyShell();
     refreshParked();
     return;
   }
-  // Let the live scene start its blend before capturing the shell, as in the
-  // published workbench. Async scene work stays outside the snapshot callback.
+  // Prepare the live scene while it keeps moving. Start its color clock when
+  // the shell changes, without waiting for WebGL in the transition callback.
   await sceneTheme;
   if (request !== themeRequest) return;
+  prepareParked();
   const b = themeButton.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
   root.style.setProperty('--theme-reveal-x', x + 'px'); root.style.setProperty('--theme-reveal-y', y + 'px');
   root.style.setProperty('--theme-reveal-radius', Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 180 + 'px');
   root.classList.add('theme-changing', 'theme-live-scene');
   const transition = document.startViewTransition(applyShell);
   themeTransition = transition;
+  // Cancelling an older reveal rejects ready even though its update may finish.
+  void transition.ready.catch(() => {});
   void transition.updateCallbackDone.then(() => {
     if (themeTransition === transition) refreshParked();
   });
@@ -1735,37 +1590,7 @@ themeButton.addEventListener('click', async () => {
   });
 });
 
-/* ---------- Prototype switch (outside the product UI) ---------- */
-function setPreviewPlan(plan) {
-  if (plan !== 'pro') for (const key in sceneMemory) delete sceneMemory[key];
-  if (plan === 'guest') Object.assign(S, { plan: 'guest', email: '', event: 'none', playing: false, t: 0, liveRoad: false, roadRun: null, camera: 'low', eventCamera: 'auto', format: 'png' });
-  if (plan === 'free') Object.assign(S, { plan: 'free', email: S.email || 'peixin@studio.com', event: 'none', playing: false, t: 0, liveRoad: false, roadRun: null, camera: 'low', eventCamera: 'auto', format: 'png' });
-  if (plan === 'pro' && pro()) return;
-  if (plan === 'pro') Object.assign(S, { plan: 'pro', email: S.email || 'peixin@studio.com' });
-  const url = new URL(location.href);
-  if (plan === 'guest') url.searchParams.delete('plan');
-  else url.searchParams.set('plan', plan);
-  history.replaceState(history.state, '', url);
-  renderAll();
-}
 
-function renderSwitch() {
-  let bar = $('proto-bar');
-  if (!bar) {
-    bar = h(`<div class="proto-bar" id="proto-bar" role="region" aria-label="Prototype controls"><b>Prototype controls</b><span>Not part of the product. View the workbench as</span><div class="pb-seg" role="radiogroup" aria-label="View as"></div></div>`);
-    document.body.prepend(bar);
-    bar.addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-value]');
-      if (!b) return;
-      closeDialog(true); closeMenu();
-      setPreviewPlan(b.dataset.value);
-    });
-  }
-  bar.querySelector('.pb-seg').innerHTML = [['guest', 'Signed out'], ['free', 'Free'], ['pro', 'Pro with timeline']].map(([v, t]) =>
-    `<button type="button" role="radio" aria-checked="${S.plan === v}" data-value="${v}">${t}</button>`).join('');
-}
-
-/* Scene indicator follows the current row, sized like the live workbench */
 function placeSceneIndicator(animate) {
   const nav = $('scene-nav'), row = nav.querySelector('.scene-row[aria-current=page]');
   if (!row?.offsetWidth) return;
@@ -1773,17 +1598,44 @@ function placeSceneIndicator(animate) {
 }
 
 /* ---------- Layout ---------- */
+const stackedInspector = matchMedia('(max-width:959px)');
+const compactStageQuery = matchMedia('(max-width:639px), (max-width:959px) and (orientation:portrait)');
+const shortLandscapeQuery = matchMedia('(min-width:640px) and (max-width:959px) and (max-height:500px), (min-width:480px) and (max-width:639px) and (max-height:400px)');
+const isCompactPortraitStage = () => compactStageQuery.matches && !shortLandscapeQuery.matches && innerHeight > 400;
 function layout() {
   const stage = $('stage'), art = $('artboard'); if (!stage || !art) return;
-  const r = stage.getBoundingClientRect(), footer = $('playback-footer'), playback = $('canvas-playback');
-  const below = footer.offsetHeight, padX = r.width < 480 ? 12 : 40, padY = r.height < 360 ? 12 : 40;
+  const workspace = stage.parentElement, footer = $('playback-footer'), playback = $('canvas-playback');
   const ratio = 16 / 9;
-  const w = Math.max(1, Math.floor(Math.min(r.width - padX * 2, (r.height - padY * 2 - below) * ratio)));
-  const hgt = Math.round(w / ratio);
-  // Measure the collapsed button only while it is collapsed; expanded, it shrinks to the wheel.
-  playback.style.setProperty('--playback-compact', $('scene-transport').offsetWidth + 'px');
-  playback.style.setProperty('--playback-label-w', playback.querySelector('.playback-label-measure').offsetWidth + 'px');
-  Object.assign(art.style, { width: w + 'px', height: hgt + 'px', left: Math.round((r.width - w) / 2) + 'px', top: Math.round((r.height - hgt - below) / 2) + 'px' });
+  // Measure the compact icon+label content width (even when the mobile button spans 100%)
+  // so the wheel and label start centred and glide cleanly to the bar's edges on expansion.
+  const transport = $('scene-transport');
+  const labelW = playback.querySelector('.playback-label-measure').offsetWidth;
+  const wheelW = playback.querySelector('.playback-wheel-space')?.offsetWidth || 20;
+  const ts = getComputedStyle(transport);
+  const compactW = isCompactPortraitStage()
+    ? Math.round(wheelW + labelW + (parseFloat(ts.columnGap || ts.gap) || 8) + (parseFloat(ts.paddingLeft) || 16) + (parseFloat(ts.paddingRight) || 16))
+    : transport.offsetWidth;
+  playback.style.setProperty('--playback-compact', compactW + 'px');
+  playback.style.setProperty('--playback-label-w', labelW + 'px');
+  if (isCompactPortraitStage()) {
+    const stageWidth = Math.max(1, stage.clientWidth);
+    art.style.width = stageWidth + 'px';
+    const below = footer.offsetHeight;
+    const maxStageHeight = Math.round(innerHeight * 0.48);
+    const w = Math.max(1, Math.floor(Math.min(stageWidth, Math.max(1, maxStageHeight - below) * ratio)));
+    const hgt = Math.round(w / ratio);
+    workspace.dataset.mobileStage = 'true';
+    workspace.style.setProperty('--mobile-stage-h', (hgt + below) + 'px');
+    Object.assign(art.style, { width: w + 'px', height: hgt + 'px', left: Math.round((stageWidth - w) / 2) + 'px', top: '0px' });
+  } else {
+    delete workspace.dataset.mobileStage;
+    workspace.style.removeProperty('--mobile-stage-h');
+    const r = stage.getBoundingClientRect();
+    const below = footer.offsetHeight, padX = r.width < 480 ? 12 : 40, padY = r.height < 360 ? 12 : 40;
+    const w = Math.max(1, Math.floor(Math.min(r.width - padX * 2, (r.height - padY * 2 - below) * ratio)));
+    const hgt = Math.round(w / ratio);
+    Object.assign(art.style, { width: w + 'px', height: hgt + 'px', left: Math.round((r.width - w) / 2) + 'px', top: Math.round((r.height - hgt - below) / 2) + 'px' });
+  }
   updateTimeline(); placeSceneIndicator(false);
 }
 
@@ -1794,8 +1646,8 @@ function renderPlayback(animate) {
   const mode = playingEvent ? 'timeline' : 'assist';
   const modeChanged = playback.dataset.mode !== mode;
   playback.dataset.mode = mode;
-  // The footer always reserves the guide line, so canvas and footer stay centred as one block
-  // and the canvas never moves when the scene changes.
+  // The footer always reserves the guide line, so canvas, playback bar, and settings
+  // stay anchored with zero vertical shift when toggling an interaction on desktop or mobile.
   $('playback-footer').dataset.reserveGuide = 'true';
   // Read-only while an event plays, but still hoverable so its tooltip explains the state.
   assist.disabled = false;
@@ -1837,10 +1689,10 @@ function renderPlayback(animate) {
 }
 
 let playbackReady = false;
-function renderAll({animatePlayback = true, animateControls = false} = {}) {
-  renderAccount(); renderInteraction(playbackReady && animatePlayback, animateControls); renderCamera(); renderRampType(); renderLayers(animateControls); renderGuide(); lastGuide = -1; renderExport();
+function renderAll({animatePlayback = true, animateDisclosure = animatePlayback, animateControls = false} = {}) {
+  renderInteraction(playbackReady && animateDisclosure, animateControls); renderCamera(); renderRampType(); renderLayers(animateControls); renderGuide(); lastGuide = -1; renderExport();
   renderPlayback(playbackReady && animatePlayback);
-  layout(); updateTimeline(); layoutAllSegments(); if(!hasBilling)renderSwitch();
+  layout(); updateTimeline(); layoutAllSegments();
   syncScene();
   playbackReady = true;
 }
@@ -1848,18 +1700,30 @@ function renderAll({animatePlayback = true, animateControls = false} = {}) {
 const inspectorScroll = $('inspector-scroll');
 const updateInspectorOverflow = () => {
   const {scrollTop, clientHeight, scrollHeight} = inspectorScroll;
+  inspectorScroll.classList.toggle('has-above', scrollTop > 2);
   inspectorScroll.classList.toggle('has-more', scrollTop + clientHeight < scrollHeight - 2);
+};
+const placeExport = () => {
+  const exportSection = $('export-section'), inspector = $('inspector');
+  const parent = stackedInspector.matches ? inspectorScroll : inspector;
+  if (parent && exportSection && exportSection.parentElement !== parent) {
+    parent.append(exportSection);
+    inspectorResize.observe(exportSection);
+    updateInspectorOverflow();
+  }
 };
 inspectorScroll.addEventListener('scroll', updateInspectorOverflow, {passive: true});
 const inspectorResize = new ResizeObserver(updateInspectorOverflow);
 inspectorResize.observe(inspectorScroll);
 for (const group of inspectorScroll.children) inspectorResize.observe(group);
+stackedInspector.addEventListener('change', () => { placeExport(); layout(); layoutAllSegments(); updateInspectorOverflow(); });
+compactStageQuery.addEventListener('change', () => { renderPlayback(false); layout(); layoutAllSegments(); updateInspectorOverflow(); });
+shortLandscapeQuery.addEventListener('change', () => { renderPlayback(false); layout(); layoutAllSegments(); updateInspectorOverflow(); });
+placeExport();
 
 buildTimeline(); layout();
 const entry = new URL(location.href);
 const initialEvent = entry.searchParams.get('interaction');
-const initialPlan = Object.hasOwn(EVENTS, initialEvent) ? 'pro' : entry.searchParams.get('plan');
-if (!hasBilling && (initialPlan === 'pro' || initialPlan === 'free')) S.plan = initialPlan;
 const initialScene = entry.searchParams.get('scene');
 const oldScene = initialEvent === 'roadworks' ? 'elevated' : initialEvent === JUNCTION_LEFT_TURN ? 'junction'
   : isParkingEvent(initialEvent) ? 'parking' : 'road';
@@ -1876,27 +1740,15 @@ if (restoreParkedEntry) {
   $('theme').setAttribute('aria-label', 'Switch to ' + (themeName() === 'dark' ? 'light' : 'dark') + ' theme');
   void prepareParkedVehicle().catch(() => {});
 }
-if (!hasBilling && Object.hasOwn(EVENTS, initialEvent)) {
+if (Object.hasOwn(EVENTS, initialEvent)) {
   entry.searchParams.delete('interaction');
-  entry.searchParams.set('plan', 'pro');
   entry.searchParams.set('scene', scene);
   history.replaceState(history.state, '', entry);
 }
+for (const key of ['plan','checkout','session_id']) entry.searchParams.delete(key);
+history.replaceState(history.state, '', entry);
 renderAll();
 delete document.documentElement.dataset.parkedEntry;
-if(hasBilling) void (async()=>{
-  try {
-    const status=entry.searchParams.get('checkout'),sessionId=entry.searchParams.get('session_id');
-    let account=await billingRequest('session');
-    if(status==='success'&&sessionId&&account.email) account=await billingRequest('confirm',{sessionId});
-    applyAccount(account);
-    if(status==='success'||status==='lemon') toast(account.pro?'Pro access is active.':'Payment is being confirmed.');
-    if(status) {
-      entry.searchParams.delete('checkout');entry.searchParams.delete('session_id');
-      history.replaceState(history.state,'',entry);
-    }
-  } catch(error) { toast(error.message); }
-})();
 requestAnimationFrame(tick);
 document.fonts?.ready?.then(() => { layout(); layoutAllSegments(); });
 })();

@@ -17,24 +17,34 @@ export function waitForEngine({host,frame,ready,timeout=30000}){
 export function waitForStartupMotion({host,bridge,signal,timeout=8000}){
  let previous=bridge.get({audit:false}),frames=bridge.themeStatus().renderedFrames,advancing=0;
  return new Promise((resolve,reject)=>{
-  let first=null,frame;
-  const reset=()=>{first=null;advancing=0;previous=bridge.get({audit:false});frames=bridge.themeStatus().renderedFrames;};
+  let first=null,lastCheck=null,frame,awaitingResumeFrame=host.document.hidden;
+  const reset=()=>{first=lastCheck=null;awaitingResumeFrame=true;advancing=0;previous=bridge.get({audit:false});frames=bridge.themeStatus().renderedFrames;};
   const clean=()=>{host.cancelAnimationFrame?.(frame);signal?.removeEventListener('abort',abort);host.document.removeEventListener?.('visibilitychange',reset);};
   const abort=()=>{clean();reject(new Error('The 3D view stopped before it was ready.'));};
   const finish=()=>{clean();resolve();};
   if(signal?.aborted){abort();return;}
   signal?.addEventListener('abort',abort,{once:true});
   host.document.addEventListener?.('visibilitychange',reset);
-  const check=now=>{
+  const check=()=>{
    const current=bridge.get({audit:false}),rendered=bridge.themeStatus().renderedFrames;
-   if(host.document.hidden){first=null;advancing=0;previous=current;frames=rendered;frame=host.requestAnimationFrame(check);return}
+   if(host.document.hidden){first=lastCheck=null;awaitingResumeFrame=true;advancing=0;previous=current;frames=rendered;frame=host.requestAnimationFrame(check);return}
    const moving=['road','elevated','ramp'].includes(current.scene)&&(current.requestedPlaying??current.playing);
    if(!moving){finish();return}
+   // The animation timestamp can predate a blocking draw on visibility return.
+   const now=host.performance.now();
    if(rendered>frames){
-    advancing=current.distance>previous.distance?advancing+1:0;
+    // Shader compilation can make initial frames slow without stopping WebGL.
+    // Renew the deadline on real presentation progress, not only at entry.
+    const progressed=current.distance>previous.distance;
+    if(progressed||awaitingResumeFrame)first=now;
+    awaitingResumeFrame=false;
+    advancing=progressed?advancing+1:0;
     previous=current;frames=rendered;
    }
    if(advancing>=2){finish();return}
+   // The watchdog may run before the first resumed engine tick can draw.
+   if(awaitingResumeFrame&&lastCheck!==null&&now-lastCheck>=timeout){first=now;awaitingResumeFrame=false;}
+   lastCheck=now;
    first??=now;if(now-first>=timeout){abort();return}
    frame=host.requestAnimationFrame(check);
   };

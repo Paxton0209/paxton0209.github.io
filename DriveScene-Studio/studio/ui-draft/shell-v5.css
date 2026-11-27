@@ -63,7 +63,7 @@
 
 /* Match legacy theme specificity for every shell role, including menu states. */
 
-:root{font-feature-settings:"cv11","ss01";letter-spacing:var(--ds-font-tracking)}
+:root{font-feature-settings:"calt" 1,"cv11","ss01";letter-spacing:var(--ds-font-tracking)}
 :root button,:root select,:root input,:root summary{letter-spacing:var(--ds-font-tracking)}
 :root .export-size,:root #image-size,:root .format-trigger{font-variant-numeric:tabular-nums}
 html,body,#app{background:var(--c-bg)}
@@ -201,8 +201,8 @@ body[data-ready=true] #canvas-playback #scene-transport:disabled{opacity:1}
 }
 
 /* Share one opacity transition with the HUD; keep building contours continuous. */
-#parking-status::before{content:"";position:absolute;z-index:-1;inset:0 0 auto;height:128px;pointer-events:none;background:linear-gradient(to bottom,rgba(188,196,207,.76) 0%,rgba(188,196,207,.66) 28%,rgba(188,196,207,.4) 52%,rgba(188,196,207,.14) 76%,rgba(188,196,207,0) 100%)} /* ds-allow: Restore the author-confirmed original HUD scrim, including its 128px height and gradient. */
-:root[data-theme=dark] #parking-status::before{background:linear-gradient(to bottom,rgba(20,24,29,.7) 0%,rgba(20,24,29,.6) 28%,rgba(20,24,29,.36) 52%,rgba(20,24,29,.12) 76%,rgba(20,24,29,0) 100%)} /* ds-allow: Author explicitly requested restoration of the original parking HUD scrim and its theme colors. */
+#parking-status::before{content:"";position:absolute;z-index:-1;inset:0 0 auto;height:128px;pointer-events:none;background:linear-gradient(to bottom,rgba(214,215,216,.76) 0%,rgba(214,215,216,.66) 28%,rgba(214,215,216,.4) 52%,rgba(214,215,216,.14) 76%,rgba(214,215,216,0) 100%)} /* ds-allow: Author explicitly requested matching the HUD scrim to the neutral parking environment color. */
+:root[data-theme=dark] #parking-status::before{background:linear-gradient(to bottom,rgba(24,25,26,.72) 0%,rgba(24,25,26,.6) 28%,rgba(24,25,26,.36) 52%,rgba(24,25,26,.12) 76%,rgba(24,25,26,0) 100%)} /* ds-allow: Author explicitly requested matching the dark HUD scrim to the neutral dark parking environment color. */
 
 @media(prefers-reduced-motion:reduce){#parking-status{transition-duration:120ms,0s}#parking-status[hidden]{transition-duration:120ms,0s;transition-delay:0s,120ms}} /* ds-allow: D-21 freezes this existing motion timing. */
 
@@ -300,7 +300,7 @@ body[data-ready=true] #canvas-playback #scene-transport:disabled{opacity:1}
 :root #canvas-playback #scene-transport[role=switch]{position:relative;inset:auto;background:var(--c-raised);box-shadow:var(--sh-raised);scale:none;opacity:1}
 :root #scene-transport[role=switch]::before{content:"";width:20px;height:20px;flex:none;border-radius:50%;background-color:color-mix(in srgb,var(--assist-disc-off) 80%,transparent);background-image:url("./assist-wheel-off.svg");background-position:center;background-size:contain;background-repeat:no-repeat;transition:background-color var(--ds-motion-base)} /* ds-allow: Author-supplied Sketch wheel normalized to the 20px visible disc (author-confirmed 2026-11-04); preserve off-disc 80% opacity. */
 
-:root #scene-transport[role=switch][aria-checked=true]::before{background-color:var(--ds-color-accent-fill)}
+:root #scene-transport[role=switch][aria-checked=true]::before{background-color:var(--ds-color-accent-fill);background-image:none}
 @media(prefers-reduced-motion:reduce){:root #scene-transport[role=switch]::before{transition:none}}
 
 /* Playback changes time independently from assistance in driving scenes. */
@@ -325,7 +325,6 @@ body[data-ready=true] #canvas-playback #scene-transport:disabled{opacity:1}
 @media(prefers-reduced-motion:reduce){:root #artboard #canvas-transport{transition:none}}
 
 body[data-ready=true] #canvas-playback #scene-transport[role=switch][data-finished=true]:disabled{opacity:.45}
-:root #scene-transport[role=switch][data-finished=true]::before{background-color:color-mix(in srgb,var(--assist-disc-off) 80%,transparent)}
 
 /* Visual system v5 · 2026-11-04
  * Semantic light / cool-neutral dark scale, three materials: ground (canvas), face (flat + 1px

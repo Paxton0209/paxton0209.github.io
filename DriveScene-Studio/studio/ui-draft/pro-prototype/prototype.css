@@ -1,28 +1,12 @@
 /* Prototype additions. Values come from design-system tokens; geometry follows the live workbench. */
-.pro-scene-preview,.parked-view{position:absolute;inset:0;width:100%;height:100%;border:0}
+.pro-scene-preview,.parked-view{position:absolute;inset:0;width:100%;height:100%;border:0;color-scheme:inherit}
+:root[data-theme=dark] #artboard .artboard-clip{background:var(--ds-color-canvas)}
 .parked-view{z-index:1}
 :root[data-parked-entry] #inspector,.artboard-clip[data-parked-entry] .pro-scene-preview{visibility:hidden}
 .artboard-clip[data-parked-entry]{background-image:var(--parked-entry-frame,none);background-position:center;background-size:cover}
 #startup-surface,#menu-cover,#canvas-transport,#indicator-mute{display:none!important}
 
-/* Toolbar account area */
-.toolbar{gap:var(--ds-space-4)}
-.account-actions{display:flex;align-items:center;gap:var(--ds-space-4);margin-left:auto}
-.tb-btn{height:var(--ds-size-control);padding:0 var(--ds-space-5);border:0;border-radius:var(--ds-radius-control);font:var(--ds-text-ui-strong);color:var(--ds-color-text-1);background:transparent;display:inline-flex;align-items:center;white-space:nowrap}
-.tb-btn.raised-btn{background:var(--ds-color-raised);box-shadow:0 0 0 1px var(--ds-color-line-control),var(--ds-shadow-lift)}
-:root[data-theme=dark] .tb-btn.raised-btn{background:var(--ds-color-selected);box-shadow:none}
-.avatar{width:var(--ds-size-control);height:var(--ds-size-control);border:0;padding:0;border-radius:50%;background:transparent;display:grid;place-items:center}
-.avatar span{width:24px;height:24px;border-radius:50%;background:var(--ds-color-mass);color:var(--ds-color-text-1);font:var(--ds-text-ui-title);display:grid;place-items:center} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.pro-tag{display:inline-flex;align-items:center;justify-content:center;height:16px;padding:0 5px;border-radius:var(--ds-radius-thumb);background:linear-gradient(160deg,#FBEDC4 0%,#F2D58F 55%,#E9C273 100%);color:#7A5000;font:600 10px/16px var(--ds-font-family);letter-spacing:.06em;text-transform:uppercase;box-shadow:inset 0 0 0 .5px rgba(150,100,10,.35),inset 0 1px 0 rgba(255,255,255,.65),0 1px 1px rgba(150,100,10,.10);flex:0 0 auto} /* ds-allow: author request 2026-11-08, badge text 10px uppercase */
-:root[data-theme=dark] .pro-tag{color:#F2CF7E;background:linear-gradient(160deg,rgba(248,226,164,.24),rgba(217,160,64,.14));box-shadow:inset 0 0 0 .5px rgba(242,207,126,.35),inset 0 1px 0 rgba(255,255,255,.08)}
-
 /* Menus reuse the live export popover (.format-options); only the extras are added here */
-.format-options button .pro-tag{position:absolute;right:8px;top:50%;transform:translateY(-50%)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.format-options button.has-tag{padding-right:48px!important} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.format-options button[aria-disabled=true]{color:var(--ds-color-text-2)}
-.format-options .menu-head{padding:8px 8px 10px;margin-bottom:4px;display:flex;flex-direction:column;gap:2px;box-shadow:inset 0 -1px 0 var(--ds-color-line)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.format-options .menu-head b{font:var(--ds-text-ui-strong);color:var(--ds-color-text-1)}
-.format-options .menu-head span{font:var(--ds-text-ui-caption);color:var(--ds-color-text-2)}
 .format-options{animation:proto-menu var(--ds-motion-menu) var(--ds-motion-ease);transform-origin:top}
 .format-options.up{transform-origin:bottom}
 @keyframes proto-menu{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
@@ -46,6 +30,13 @@ html:root #inspector-scroll>:is(#interaction-settings,#shared-settings,section:h
 @media(max-width:639px){ /* ds-allow: matches the existing mobile inspector breakpoint */
   html:root #inspector-scroll>:is(#interaction-settings,#shared-settings,section:has(#layers),#export-section):not([hidden]){margin-top:var(--ds-space-9)}
 }
+:root .workspace[data-mobile-stage]{grid-template-rows:var(--ds-size-touch) minmax(0,var(--mobile-stage-h)) minmax(0,1fr)!important}
+:root .workspace[data-mobile-stage] #canvas-playback{--playback-inset:0%;--playback-expanded-inset:0%;--playback-expanded-x:0%}
+:root .workspace[data-mobile-stage] #canvas-playback[data-mode=assist]{--playback-inset:0%}
+:root .workspace[data-mobile-stage] #artboard #canvas-playback #scene-transport{width:100%;transform:none}
+:root .workspace[data-mobile-stage] #tl-guide{padding-top:var(--ds-space-4);font:var(--ds-text-ui-caption)}
+:root .workspace[data-mobile-stage] #tl-guide p{font:var(--ds-text-ui-caption)}
+:root .workspace[data-mobile-stage] #tl-guide b{font:var(--ds-text-ui-title)}
 #inspector #interaction-settings > h2{display:flex;align-items:center;gap:var(--ds-space-3)}
 #interaction-settings .event-list{display:flex;flex-direction:column;gap:var(--ds-space-2)}
 #interaction-settings .event-disclosure{display:grid;grid-template-rows:1fr;opacity:1}
@@ -58,13 +49,13 @@ html:root #inspector-scroll>:is(#interaction-settings,#shared-settings,section:h
 #interaction-settings[data-motion=live] .event-disclosure{transition-property:grid-template-rows,opacity,margin}
 #interaction-settings .roadworks-controls:has(.event-disclosure:not([aria-hidden=true])){margin-bottom:var(--ds-space-4)}
 #interaction-settings .event-list .layer-row[aria-checked=true]{color:var(--ds-color-text-1)}
-#interaction-settings .event-list .layer-row.locked>.layer-thumb,#interaction-settings .event-list .layer-row.locked::after{opacity:var(--ds-motion-disabled-opacity)}
-#interaction-settings .event-list .layer-row.locked{cursor:pointer}
 #interaction-settings .event-list .layer-row:is(:disabled,[aria-disabled=true]){opacity:var(--ds-motion-disabled-opacity);cursor:default}
 #inspector .event-controlled{opacity:var(--ds-motion-disabled-opacity);cursor:default}
 #inspector .event-controlled .segment[aria-disabled=true]{opacity:1}
 #inspector .event-controlled button:disabled{pointer-events:none}
-#inspector-scroll.has-more{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - var(--ds-space-8)),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - var(--ds-space-8)),transparent)} /* ds-allow: Mask stops only supply alpha, not theme colors. */
+#inspector-scroll:is(.has-above,.has-more){--scroll-fade-top:0%;--scroll-fade-bottom:0%;-webkit-mask-image:linear-gradient(to bottom,transparent 0,var(--ds-color-ink) var(--scroll-fade-top),var(--ds-color-ink) calc(100% - var(--scroll-fade-bottom)),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,var(--ds-color-ink) var(--scroll-fade-top),var(--ds-color-ink) calc(100% - var(--scroll-fade-bottom)),transparent 100%)}
+#inspector-scroll.has-above{--scroll-fade-top:var(--ds-space-10)}
+#inspector-scroll.has-more{--scroll-fade-bottom:var(--ds-space-10)}
 .unused-guide-title{display:block;font:var(--ds-text-ui-strong);color:var(--ds-color-text-1);margin:var(--ds-space-1) 0 var(--ds-space-2)}
 .guide-text{margin:0 0 var(--ds-space-2);font:var(--ds-text-meta);color:var(--ds-color-text-2)}
 .guide-text.on{color:var(--ds-color-text-1)}
@@ -127,13 +118,21 @@ html:root #inspector-scroll>:is(#interaction-settings,#shared-settings,section:h
 #canvas-playback[data-mode=assist] .playback-leading{transform:translateX(calc(var(--playback-compact-x) + var(--ds-space-6)));
   transition:transform var(--playback-close-motion) var(--playback-close-spring) var(--playback-lead)}
 .playback-wheel{display:block;width:var(--playback-wheel-size);height:var(--playback-wheel-size);border-radius:50%;pointer-events:auto;
-  background:var(--assist-disc-off) url("../assist-wheel-off.svg") center/contain no-repeat;cursor:default;
+  background-color:var(--assist-disc-off);cursor:default;
   transition:background-color var(--ds-motion-base) var(--ds-motion-ease)}
+/* Both vector glyphs already live in the wheel when its state changes. */
+.playback-wheel > svg{width:100%;height:100%;pointer-events:none}
+.playback-wheel > svg:first-child{display:var(--playback-wheel-off-display,block)}
+.playback-wheel > svg:last-child{display:var(--playback-wheel-on-display,none)}
 #canvas-playback[data-mode=assist] .playback-wheel{pointer-events:none}
-#canvas-playback[data-mode=timeline] .playback-wheel[role=button]{cursor:pointer}
+#canvas-playback[data-mode=timeline] .playback-wheel[role=button]{cursor:pointer;outline:var(--ds-space-1) solid var(--ds-color-accent-fill);outline-offset:var(--ds-space-1)}
 #canvas-playback[data-mode=timeline] .playback-wheel[role=button]::before{content:"";position:absolute;inset:calc(-1 * var(--ds-space-4));}
 #canvas-playback .playback-wheel[role=button]:focus-visible{outline:var(--ds-space-1) solid var(--ds-color-text-1);outline-offset:var(--ds-space-1)}
-#canvas-playback[data-mode=timeline] .playback-wheel[role=img],#canvas-playback:has(#scene-transport[aria-checked=true]) .playback-wheel{background-color:var(--ds-color-accent-fill);background-image:url("../assist-wheel-on.svg")}
+#canvas-playback[data-mode=timeline] .playback-wheel,#canvas-playback:has(#scene-transport[aria-checked=true]) .playback-wheel{
+  background-color:var(--ds-color-accent-fill);
+  --playback-wheel-off-display:none;
+  --playback-wheel-on-display:block;
+}
 .playback-label-measure{white-space:nowrap;visibility:hidden}
 .playback-label{display:none}
 #canvas-playback .playback-surface::before,#canvas-playback .playback-surface::after{transition-delay:var(--playback-lead)}
@@ -186,32 +185,7 @@ html:root #inspector-scroll>:is(#interaction-settings,#shared-settings,section:h
 .tl-range:focus-visible+.tl-thumb{outline:2px solid var(--ds-color-text-1);outline-offset:2px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
 .tl-readout{flex:0 0 var(--playback-time-w)} /* holds the place the travelling time lands in */
 .tl-time{text-align:right;font:var(--ds-text-ui);font-variant-numeric:tabular-nums;color:var(--ds-color-text-2)} /* ds-allow: 44px fits "10.0 s" in tabular figures, so the time never shifts */
-.tl-play:focus-visible,.tb-btn:focus-visible,.avatar:focus-visible,.check-row:focus-visible,.format-options button:focus-visible,.dlg button:focus-visible{outline:2px solid var(--ds-color-text-1);outline-offset:2px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-
-/* Dialogs */
-.scrim{position:fixed;inset:0;z-index:var(--ds-z-dialog);background:var(--ds-color-scrim);display:grid;place-items:center;padding:16px;animation:proto-fade var(--ds-motion-menu) var(--ds-motion-ease)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-@keyframes proto-fade{from{opacity:0}to{opacity:1}}
-.dlg{width:min(480px,100vw - 32px);box-sizing:border-box;padding:var(--ds-space-8);border-radius:var(--ds-radius-stage);background:var(--ds-color-raised);box-shadow:var(--ds-shadow-dialog);display:flex;flex-direction:column;gap:var(--ds-space-7);animation:proto-menu var(--ds-motion-menu) var(--ds-motion-ease)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-:root[data-theme=dark] .dlg{background:var(--ds-color-face);box-shadow:0 0 0 1px var(--ds-color-line-strong),var(--ds-shadow-dialog)}
-.dlg h2{padding:0;height:auto;letter-spacing:0;margin:0;font:var(--ds-text-heading);color:var(--ds-color-text-1)}
-.dlg .lead{margin:var(--ds-space-2) 0 0;font:var(--ds-text-meta);color:var(--ds-color-text-2)}
-.dlg .actions{display:flex;justify-content:flex-end;gap:var(--ds-space-4)}
-.d-btn{height:var(--ds-size-button);padding:0 var(--ds-space-5);border:0;border-radius:var(--ds-radius-control);font:var(--ds-text-ui-strong);display:inline-flex;align-items:center;justify-content:center;gap:var(--ds-space-4);background:var(--ds-color-raised);color:var(--ds-color-text-1);box-shadow:0 0 0 1px var(--ds-color-line-control),var(--ds-shadow-lift)}
-.d-btn.primary{background:var(--ds-color-accent-fill);color:var(--ds-color-on-accent);box-shadow:none}
-.d-btn.text{background:transparent;box-shadow:none;font:var(--ds-text-ui)}
-.d-btn.block{width:100%}
-.d-btn:active{transform:scale(var(--ds-motion-press-scale))}
-.d-btn[aria-disabled=true]{opacity:var(--ds-motion-disabled-opacity)}
-.field{display:flex;flex-direction:column;gap:var(--ds-space-2)}
-.field span{font:var(--ds-text-ui);color:var(--ds-color-text-2)}
-.field input,.field select{height:var(--ds-size-control);border:0;border-radius:var(--ds-radius-control);background:var(--ds-color-track);padding:0 var(--ds-space-4);font:var(--ds-text-ui);color:var(--ds-color-text-1)}
-.field input::placeholder{color:var(--ds-color-text-3)}
-.field input:focus-visible,.field select:focus-visible{outline:2px solid var(--ds-color-text-1);outline-offset:2px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.field input[aria-invalid=true]{box-shadow:0 0 0 1px var(--ds-color-danger)}
-.field .err{font:var(--ds-text-meta);color:var(--ds-color-danger)}
-.divider{display:flex;align-items:center;gap:var(--ds-space-5);font:var(--ds-text-ui-caption);color:var(--ds-color-text-2)}
-.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--ds-color-line-control)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.fine{margin:0;font:var(--ds-text-ui-caption);color:var(--ds-color-text-2)}
+.tl-play:focus-visible,.check-row:focus-visible,.format-options button:focus-visible{outline:2px solid var(--ds-color-text-1);outline-offset:2px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
 
 /* Guide line under the timeline */
 #tl-guide{display:none;box-sizing:content-box;height:2lh;padding-top:var(--ds-space-5);justify-items:center;align-items:start;pointer-events:none;font:var(--ds-text-meta);opacity:0;transition:opacity var(--ds-motion-fast) var(--ds-motion-ease)}
@@ -225,78 +199,11 @@ html:root #inspector-scroll>:is(#interaction-settings,#shared-settings,section:h
 @media (prefers-reduced-motion:reduce){#tl-guide p.in{animation:none}#tl-guide p.out{display:none}}
 #tl-guide b{font:var(--ds-text-ui-strong);line-height:18px;color:var(--ds-color-text-1);margin-right:6px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
 
-/* Auth dialog */
-.dlg.auth{width:min(400px,100vw - 32px);padding:32px;gap:var(--ds-space-7);position:relative} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.dlg-close{position:absolute;top:12px;right:12px;width:28px;height:28px;border:0;border-radius:var(--ds-radius-control);background:transparent;color:var(--ds-color-text-2);display:grid;place-items:center;padding:0} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-@media (hover:hover) and (pointer:fine){.dlg-close:hover{background:var(--ds-color-track);color:var(--ds-color-text-1)}}
-.auth-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--ds-space-2);padding:var(--ds-space-2) 0 var(--ds-space-2)}
-.auth-head .unused{width:44px;height:44px;border-radius:11px;margin-bottom:var(--ds-space-5);box-shadow:0 0 0 1px var(--ds-color-line-control)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.auth-head h2{text-align:center}
-.auth-head .lead{margin:0;max-width:280px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.d-btn.lg{height:40px;font:var(--ds-text-ui-strong)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.field input.lg{height:40px;padding:0 var(--ds-space-5)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.auth form{display:flex;flex-direction:column;gap:var(--ds-space-5)}
-.auth .fine{text-align:center}
-.auth .fine a{color:var(--ds-color-text-2);text-underline-offset:3px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.code-input{text-align:center;letter-spacing:.5em;font-variant-numeric:tabular-nums}
-
-/* Upgrade dialog */
-.dlg.upgrade{width:min(400px,100vw - 32px);padding:var(--ds-space-10);gap:var(--ds-space-8);position:relative;box-shadow:0 0 0 1px rgba(0,0,0,.06),0 2px 6px rgba(0,0,0,.04),var(--ds-shadow-dialog)} /* ds-allow: retain the existing upgrade dialog dimensions and depth treatment */
-.dlg.upgrade::before{content:"";position:absolute;inset:0 0 auto 0;height:160px;border-radius:inherit;background:linear-gradient(180deg,rgba(242,213,143,.26) 0%,rgba(242,213,143,.09) 45%,rgba(255,255,255,0) 100%);pointer-events:none} /* ds-allow: retain the user-approved Pro gold gradient */
-:root[data-theme=dark] .dlg.upgrade::before{content:none} /* Dark mode: the gold wash muddied the surface (author review 2026-11-19); the gold checks carry Pro */
-.dlg.upgrade>*{position:relative}
-.dlg.upgrade .dlg-close{position:absolute;inset-block-start:var(--ds-space-4);inset-inline-end:var(--ds-space-4);width:var(--ds-size-touch);height:var(--ds-size-touch)}
-.dlg.upgrade .dlg-close svg{width:var(--ds-size-icon);height:var(--ds-size-icon)}
-/* Group rhythm: title → price 8, price → renewal 2, group → group 24 (dialog gap), benefit → benefit 8, button → note 12. */
-.up-head{display:flex;flex-direction:column;gap:var(--ds-space-4);padding-inline-end:var(--ds-space-10)}
-.up-head .lead{margin:0}
-.up-price{display:flex;flex-direction:column;gap:var(--ds-space-1)}
-.up-price:not([data-ready]){visibility:hidden}
-.up-price[hidden]{display:none}
-.up-price .price{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 var(--ds-space-3);margin:0;font:var(--ds-text-meta);color:var(--ds-color-text-2)}
-.up-price .price strong{min-block-size:1lh;font:var(--ds-text-display);font-variant-numeric:tabular-nums;color:var(--ds-color-text-1)}
-.up-price .renewal{margin:0;font:var(--ds-text-meta);color:var(--ds-color-text-2)}
-.checkout-note:not([hidden]){display:flex;align-items:center;justify-content:center;gap:var(--ds-space-3);margin:0;font:var(--ds-text-meta);color:var(--ds-color-text-2)}
-.checkout-note svg{flex:none;width:var(--ds-size-icon);height:var(--ds-size-icon)}
-.benefits{display:grid;gap:var(--ds-space-4);margin:0;padding:0;list-style:none}
-.benefits li{display:flex;align-items:center;gap:var(--ds-space-4);font:var(--ds-text-meta);color:var(--ds-color-text-1)}
-.benefits svg{flex:none;width:var(--ds-size-icon);height:var(--ds-size-icon);padding:var(--ds-space-1);box-sizing:border-box;border-radius:50%;color:#7A5000;background:linear-gradient(160deg,#FBEDC4,#EFCF83);box-shadow:inset 0 0 0 .5px rgba(150,100,10,.30)} /* ds-allow: retain the existing Pro benefit check */
-:root[data-theme=dark] .benefits svg{color:#F2CF7E;background:rgba(242,207,126,.16)} /* ds-allow: retain the existing Pro benefit check */
-.upgrade form{display:grid;gap:var(--ds-space-6)}
-.upgrade form .field{min-width:0}
-.upgrade .format-trigger{flex:none;height:var(--ds-size-control);padding-inline:var(--ds-space-4);border-radius:var(--ds-radius-control);background:var(--ds-color-track);font:var(--ds-text-ui)}
-@media (pointer:coarse){.upgrade .format-trigger{height:var(--ds-size-touch)}}
-.upgrade .format-trigger span{overflow:hidden;text-overflow:ellipsis;font:var(--ds-text-ui);color:var(--ds-color-text-1)}
-.upgrade .format-trigger svg{width:var(--ds-size-icon);height:var(--ds-size-icon);stroke-width:var(--ds-size-icon-stroke)}
-.upgrade .format-options button{overflow:hidden;text-overflow:ellipsis}
-.upgrade .err{margin:0;font:var(--ds-text-meta);color:var(--ds-color-danger)}
-.upgrade #checkout{height:auto;min-height:var(--ds-size-touch);padding:var(--ds-space-2);text-align:center}
-.upgrade #checkout[aria-busy=true]{background:var(--ds-color-track);color:var(--ds-color-text-3);box-shadow:none}
-.up-action{display:grid;gap:var(--ds-space-5)}
-/* Demo checkout (static prototype only) and the simulated Pro activation. */
-.co-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:var(--ds-space-2) var(--ds-space-6);padding:var(--ds-space-6);border-radius:var(--ds-radius-control);background:var(--ds-color-track)}
-.co-summary>span{font:var(--ds-text-meta);color:var(--ds-color-text-1)}
-.co-summary .up-price{display:contents}
-.co-summary .up-price .price{color:var(--ds-color-text-1)}
-.co-summary .up-price .price strong{min-block-size:0;font:var(--ds-text-meta)}
-.co-summary .up-price .renewal{grid-column:1/-1}
-.checkout-demo .actions .d-btn{flex:1 1 0}
-.dlg.pro-active .d-btn.block{min-height:var(--ds-size-touch)}
-
-/* Prototype control bar: outside the product UI */
-.proto-bar{position:fixed;top:0;left:0;right:0;height:36px;z-index:45;display:flex;align-items:center;justify-content:center;gap:12px;background:#1D1D1F;color:#C8C8CC;font:var(--ds-text-ui-caption)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.proto-bar b{font:var(--ds-text-ui-title);color:#FFFFFF} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.proto-bar .pb-seg{display:flex;gap:2px;padding:2px;border-radius:var(--ds-radius-control);background:rgba(255,255,255,.1)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.proto-bar .pb-seg button{height:24px;padding:0 12px;border:0;border-radius:var(--ds-radius-thumb);background:transparent;color:#C8C8CC;font:var(--ds-text-ui-caption)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.proto-bar .pb-seg button[aria-checked=true]{background:#FFFFFF;color:#1D1D1F;font:var(--ds-text-ui-title)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.proto-bar .pb-seg button:focus-visible{outline:2px solid #FFFFFF;outline-offset:2px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-@media(max-width:639px){ /* ds-allow: Match the workbench's mobile controls breakpoint. */
- .proto-bar > span{display:none}
- .proto-bar b,.proto-bar .pb-seg button{white-space:nowrap}
- .proto-bar .pb-seg button{padding-inline:var(--ds-space-3)}
+@media(max-width:479px) and (max-height:400px){ /* ds-allow: Below the two-column phone breakpoint, keep the settings reachable with a short viewport. */
+ :root .workspace{overflow-y:auto;grid-template-rows:var(--ds-size-touch) minmax(var(--ds-space-14),42dvh) max-content!important}
+ :root #inspector{display:block}
+ :root #inspector-scroll{overflow:visible;mask-image:none}
 }
-html body{padding-top:36px;box-sizing:border-box} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-html body #app{height:calc(100dvh - 36px)!important;min-height:0} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
 
 /* Spacing model change (author review 2026-11-08): item-to-item 32 -> 36, label column 56 -> 64 (SPEC .ds-prop) */
 html #inspector .property{height:36px;min-height:36px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
@@ -340,19 +247,7 @@ html #inspector #layers .layer-row{height:36px;min-height:36px} /* ds-allow: aut
 
 /* Replay reuses the Junction end-of-playback icon */
 .tl-replay{width:16px;height:16px;display:block;background:currentColor;-webkit-mask:url("./replay.svg") center/contain no-repeat;mask:url("./replay.svg") center/contain no-repeat} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-/* Toolbar order: tools, then account */
-.toolbar #theme{order:1}
-.toolbar .account-actions{order:2;margin-left:0}
-.toolbar .project-name{order:0;margin-right:auto}
-.format-options button[aria-disabled=true]{color:var(--ds-color-text-3)}
-
-/* Toolbar rhythm: two groups. Tools | account. Optical gaps: 16 between groups, 8 inside the account group */
-.toolbar{gap:0}
-.toolbar #theme{margin-right:11px} /* 28px box, 18px glyph: 5px inset + 11 = 16 visible */ /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-.account-actions{gap:var(--ds-space-4)}
-.avatar span{width:28px;height:28px} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
-
-.d-btn.primary{background:linear-gradient(180deg,color-mix(in srgb,var(--ds-color-accent-fill) 92%,white) 0%,var(--ds-color-accent-fill) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(20,113,214,.25)} /* ds-allow: author-approved Pro prototype value 2026-11-08; proposed design-system addition, see README */
+.toolbar .project-name{margin-right:auto}
 
 #tooltip{white-space:pre}
 /* Camera during an event: a plain value in the control column, aligned with select text. */

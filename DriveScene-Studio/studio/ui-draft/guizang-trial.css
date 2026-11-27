@@ -3,10 +3,17 @@
  * Existing motion, layout dimensions and scene rendering are preserved.
  * Spacing: 4, 8, 12, 16, 24. Controls: 32 high, segment radii 8/6 with inset 2.
  */
-@font-face{font-family:Inter;src:url('./guizang-trial/InterVariable.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
-@font-face{font-family:Inter;src:url('./guizang-trial/InterLatin.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+2074,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+FEFF,U+FFFD} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden";src:url('./fonts/halden/Halden-Regular.woff2') format('woff2');font-weight:300 400;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden";src:url('./fonts/halden/Halden-Medium.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden";src:url('./fonts/halden/Halden-SemiBold.woff2') format('woff2');font-weight:600 900;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden Display";src:url('./fonts/halden/HaldenDisplay-Regular.woff2') format('woff2');font-weight:300 400;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden Display";src:url('./fonts/halden/HaldenDisplay-Medium.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden Display";src:url('./fonts/halden/HaldenDisplay-SemiBold.woff2') format('woff2');font-weight:600 900;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden Dark";src:url('./fonts/halden/HaldenDark-Regular.woff2') format('woff2');font-weight:300 400;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden Dark";src:url('./fonts/halden/HaldenDark-Medium.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
+@font-face{font-family:"Halden Dark";src:url('./fonts/halden/HaldenDark-SemiBold.woff2') format('woff2');font-weight:600 900;font-style:normal;font-display:swap} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
 :root{
- font-family:Inter,'PingFang SC',sans-serif;font-size:13px;line-height:1.53846154;font-weight:400;letter-spacing:normal; /* ds-allow: D-21 retains the existing keypage geometry, radii and type metrics on this rule; authorized sub-12 text is separately migrated to the caption token. */
+ font-family:"Halden",'PingFang SC',sans-serif;font-size:13px;line-height:1.53846154;font-weight:400;letter-spacing:normal; /* ds-allow: D-21 retains the existing keypage geometry, radii and type metrics on this rule; authorized sub-12 text is separately migrated to the caption token. */
 
 
  --space-1:4px;--space-2:8px;--space-3:12px;--panel-inset:16px;--section-gap:24px; /* ds-allow: D-21 retains the existing keypage geometry, radii and type metrics on this rule; authorized sub-12 text is separately migrated to the caption token. */
@@ -16,6 +23,7 @@
 }
 
 html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+:root[data-theme=dark]{font-family:"Halden Dark","Halden",'PingFang SC',sans-serif} /* ds-allow: Font asset axis metadata and the existing font loading behavior are retained. */
 button,select,input{font:inherit;letter-spacing:normal} /* ds-allow: D-21 retains the existing keypage geometry, radii and type metrics on this rule; authorized sub-12 text is separately migrated to the caption token. */
 /* These are the only three text roles in the outer editor. */
 .project-name{font-size:14px;line-height:1.4;font-weight:500;letter-spacing:normal} /* ds-allow: D-21 retains the existing keypage geometry, radii and type metrics on this rule; authorized sub-12 text is separately migrated to the caption token. */

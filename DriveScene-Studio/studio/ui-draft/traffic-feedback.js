@@ -14,11 +14,15 @@ function withinConstraintRange(ego,car){
  return gap<=Math.max(8,speed*TRAFFIC_FEEDBACK.horizon);
 }
 
-// Oriented complete bodies, expanded by a shared speed-dependent margin.
+// Oriented complete bodies, expanded forward along each vehicle's travel
+// direction by a speed-dependent safety margin (never symmetrically backward).
 // These are demonstration parameters, not a production collision controller.
-export function feedbackOverlap(a,b){
+export function feedbackOverlap(a,b,longitudinalPadding=.45){
  if(Math.abs(a.speed||0)+Math.abs(b.speed||0)<.05)return false;
- const body=p=>({...p,width:(p.width||2.1)+.3,length:(p.length||4.9)+.6+Math.abs(p.speed||0)*.45});
+ const body=p=>{
+  const yaw=p.yaw||0,fwd=Math.abs(p.speed||0)*longitudinalPadding;
+  return {...p,x:p.x-Math.sin(yaw)*fwd/2,z:p.z-Math.cos(yaw)*fwd/2,width:(p.width||2.1)+.3,length:(p.length||4.9)+.6+fwd};
+ };
  a=body(a);b=body(b);
  if(Math.hypot(a.x-b.x,a.z-b.z)>(a.length+b.length+a.width+b.width)/2)return false;
  const extent=(p,x,z)=>Math.abs(x*Math.cos(p.yaw||0)-z*Math.sin(p.yaw||0))*p.width/2+Math.abs(x*Math.sin(p.yaw||0)+z*Math.cos(p.yaw||0))*p.length/2;
@@ -42,16 +46,17 @@ export function createTrafficFeedback(sample,{start=0,duration=10,step=TRAFFIC_F
    const urgent=overlap||(car.intentKnown!==false&&nextUrgent-time<=TRAFFIC_FEEDBACK.horizon+1e-8);
    demand[i]=urgent?2:Number(Boolean(car.constraining&&withinConstraintRange(row.ego,car)));
   }
-  const track=[];let level=0,lowerSince=null,transition=null,weights=[0,0];
+  const track=[];
+  let lastUrgent=-Infinity;
   for(let i=0;i<=count;i++){
-   const time=start+i*step,requested=demand[i];
-   if(transition){const u=smooth((time-transition.at)/TRAFFIC_FEEDBACK.fade);weights=transition.from.map((v,k)=>mix(v,transition.to[k],u));if(u===1)transition=null;}
-   if(requested>=level){lowerSince=null;if(requested>level){level=requested;weights=level===2?[0,1]:[1,0];transition=null;}}
-   else{
-    lowerSince??=time;
-    if(time-lowerSince>=TRAFFIC_FEEDBACK.clearHold-1e-8){level=requested;lowerSince=null;transition={at:time,from:[...weights],to:level===2?[0,1]:level===1?[1,0]:[0,0]};}
-   }
-   track.push({level,yellow:weights[0],red:weights[1]});
+   const time=start+i*step;
+   if(!demand[i])lastUrgent=-Infinity;
+   else if(demand[i]===2)lastUrgent=time;
+   // Red may ease back to yellow while a constraint remains. Yellow
+   // belongs only to the actor currently changing the driving decision.
+   const red=1-smooth((time-lastUrgent-step-TRAFFIC_FEEDBACK.clearHold)/TRAFFIC_FEEDBACK.fade);
+   const yellow=demand[i]===1?1-red:0;
+   track.push({level:red>yellow?2:demand[i],yellow,red});
   }
   tracks.set(id,track);
  }
@@ -59,7 +64,7 @@ export function createTrafficFeedback(sample,{start=0,duration=10,step=TRAFFIC_F
   const track=tracks.get(id);if(!track)return {level:0,yellow:0,red:0};
   const u=clamp((time-start)/step+1e-9,0,count),i=Math.floor(u),a=track[i],b=track[Math.min(count,i+1)];
   // Upgrades land at their evidence timestamp, without a pre-trigger fade.
-  if(b.level>a.level)return {...a};
+  if(b.level>a.level||(a.level===1&&b.level===0))return {...a};
   const clean=n=>n<1e-7?0:n>1-1e-7?1:n;
   return {level:a.level,yellow:clean(mix(a.yellow,b.yellow,u-i)),red:clean(mix(a.red,b.red,u-i))};
  };
@@ -92,10 +97,14 @@ export function withDrivingFeedback(sample,{egoX=0,start=0,duration=DRIVING_EVEN
   const row=sample(time);
   return {ego:{x:egoX+row.x,z:-row.distance,yaw:row.yaw||0,speed:row.speed},traffic:row.traffic.map(car=>({...car,z:car.z-row.distance}))};
  };
+ const currentFeedback=(car,time)=>{
+  const cue=feedback(car.id,time);
+  return !car.constraining && cue.yellow>0 ? {...cue,level:cue.red>0?2:0,yellow:0} : cue;
+ };
  const run=time=>{
   feedback??=createTrafficFeedback(evidence,{start,duration});
   const row=sample(time);
-  return {...row,traffic:row.traffic.map(({cutInColor,cutInTint,...car})=>({...car,...feedbackFields(feedback(car.id,time))}))};
+  return {...row,traffic:row.traffic.map(({cutInColor,cutInTint,...car})=>({...car,...feedbackFields(currentFeedback(car,time))}))};
  };
  return run;
 }
